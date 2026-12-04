@@ -1,62 +1,62 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+push:
+branches: [main]
+pull_request:
+branches: [main]
 
 permissions:
-  contents: read
+contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+group: ${{ github.workflow }}-${{ github.ref }}
+cancel-in-progress: true
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+test:
+runs-on: ubuntu-24.04
+strategy:
+matrix:
+python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
 
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+steps:
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5.5.0
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
+  - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5.5.0
+    with:
+      python-version: ${{ matrix.python-version }}
+      cache: pip
 
-      - run: pip install pdm
+  - run: pip install pdm
 
-      - run: pdm install -G lint -G test
+  - run: pdm install -G lint -G test
 
-      - run: pdm run pytest tests/ -v --cov=backon --cov-report=xml --cov-report=term-missing
+  - run: pdm run pytest tests/ -v --cov=backon --cov-report=xml --cov-report=term-missing
 
-      - run: pdm run mypy backon/
+  - run: pdm run mypy backon/
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: coverage-${{ matrix.python-version }}
-          path: coverage.xml
+  - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+    if: always()
+    with:
+      name: coverage-${{ matrix.python-version }}
+      path: coverage.xml
 
-  lint:
-    runs-on: ubuntu-latest
+lint:
+runs-on: ubuntu-24.04
 
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+steps:
+  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5.5.0
-        with:
-          python-version: "3.12"
-          cache: pip
+  - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v5.5.0
+    with:
+      python-version: "3.12"
+      cache: pip
 
-      - run: pip install pdm
+  - run: pip install pdm
 
-      - run: pdm install -G lint
+  - run: pdm install -G lint
 
-      - run: pdm run ruff check backon/ tests/
+  - run: pdm run ruff check backon/ tests/
 
-      - run: pdm run ruff format --check backon/ tests/
+  - run: pdm run ruff format --check backon/ tests/

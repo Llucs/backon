@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Changelog — backon</title>
-<meta name="description" content="Release history and changelog for backon, from version 3.0.0 through 4.2.3.">
+<meta name="description" content="Release history and changelog for backon, from version 3.0.0 through 4.4.5.">
 <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../css/style.css">
 </head>
@@ -46,13 +46,102 @@
     </div>
 
     <div class="alert alert-info" style="margin-bottom: 32px;">
-      <strong>Latest version:</strong> 4.2.3 (2026-07-10) &middot;
+      <strong>Latest version:</strong> 4.4.5 (2026-08-03) &middot;
       <a href="https://pypi.org/project/backon/" target="_blank">View on PyPI</a>
     </div>
 
     <div class="api-card">
       <details open>
-        <summary><strong>4.2.3</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-07-10</span> <span class="tag tag-new" style="margin-left: 8px;">LATEST</span></summary>
+        <summary><strong>4.4.5</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-08-03</span> <span class="tag tag-new" style="margin-left: 8px;">LATEST</span></summary>
+        <div class="body">
+          <p><strong>Fix:</strong> <code>ThreadPoolExecutor</code> leak when <code>attempt_timeout</code> is set (#36). The per-attempt executor was only shut down on the timeout path, leaking worker threads whenever the target raised; it is now wrapped in <code>try/finally</code> so <code>shutdown(wait=False)</code> runs on success, timeout and exception.</p>
+          <p><strong>Fix:</strong> handler <code>details</code> always carrying empty <code>args</code> and <code>kwargs</code> (#73). The real call arguments are now plumbed from every entry point into <code>RetryState</code>/<code>RetryCallState</code>, so <code>details["args"]</code> and <code>details["kwargs"]</code> hold the actual call arguments.</p>
+          <p><strong>Tests:</strong> regression tests for the thread leak and for handler <code>details</code> across sync, async, generators, <code>Retrying</code>, <code>RetryingCaller</code> and <code>AsyncRetryingCaller</code>.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details>
+        <summary><strong>4.4.4</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-07-25</span></summary>
+        <div class="body">
+          <p><strong>Fix:</strong> <code>hedge()</code> not accepting arguments for the target function (#43). <code>args</code> and <code>kw</code> are now forwarded to the target.</p>
+          <p><strong>Fix:</strong> the fast path discarding float return values from <code>condition</code>/<code>giveup</code> (#38), so custom wait times were lost.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details>
+        <summary><strong>4.4.3</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-07-24</span></summary>
+        <div class="body">
+          <p><strong>Internal:</strong> remove unreachable guards and dead returns across <code>_decide.py</code>, <code>_decorator.py</code>, <code>_helpers.py</code> and <code>_common.py</code>.</p>
+          <p><strong>Tests:</strong> 100% branch coverage across all 20 source files, with duplicated tests removed from <code>test_coverage_gaps.py</code>.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details>
+        <summary><strong>4.4.2</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-07-22</span></summary>
+        <div class="body">
+          <p><strong>Documentation:</strong> drop the stale Metrics references from the README (broken ToC entry, feature list and migration row) after the instrumentation was removed in 4.3.0.</p>
+          <p><strong>Documentation:</strong> fix the release process in <code>AGENTS.md</code>: only <code>version</code> in <code>pyproject.toml</code> is bumped, <code>__version__</code> comes from the installed metadata.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details>
+        <summary><strong>4.4.1</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-07-21</span></summary>
+        <div class="body">
+          <p><strong>Fix:</strong> <code>raise_on_giveup=False</code> swallowing <code>KeyboardInterrupt</code>, <code>SystemExit</code> and <code>GeneratorExit</code> (#31). Every loop now catches <code>Exception</code> instead of <code>BaseException</code>.</p>
+          <p><strong>Fix:</strong> <code>BreakerRetrying.call()</code>/<code>async_call()</code> ignoring <code>half_open_max_calls</code> while the breaker is <code>HALF_OPEN</code> (#26).</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details>
+        <summary><strong>4.4.0</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-07-21</span></summary>
+        <div class="body">
+          <p><strong>Feature:</strong> Python 3.9 support restored. The minimum is 3.9 again, with <code>Union</code>/<code>Optional</code> in module-level aliases, <code>from __future__ import annotations</code> in <code>_decorator.py</code>, a <code>ParamSpec</code> stub for 3.9, a 3.9 entry in the CI matrix and ruff targeting <code>py39</code>.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details>
+        <summary><strong>4.3.0</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-07-18</span></summary>
+        <div class="body">
+          <p><strong>Breaking:</strong> remove the dead metrics instrumentation (<code>MetricsCollector</code>, <code>PrometheusMetrics</code>, <code>OTelMetrics</code>, <code>StructlogMetrics</code>, <code>get_metrics_collector</code>, <code>set_metrics_collector</code>) and the unused ReadTheDocs config and <code>docs/</code> directory.</p>
+          <p><strong>Fix:</strong> trio <code>AttemptTimeoutError</code> never caught; mutable wait generator singletons sharing state across uses.</p>
+          <p><strong>Internal:</strong> <code>_decorator.py</code> from 843 to 563 lines, C4 and RUF lint rules enabled, <code>CONTRIBUTING.md</code> rewritten around <code>AGENTS.md</code>.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details>
+        <summary><strong>4.2.5</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-07-17</span></summary>
+        <div class="body">
+          <p><strong>Fix:</strong> <code>_RetryAttempt.__exit__</code> swallowing <code>KeyboardInterrupt</code>, <code>SystemExit</code> and <code>GeneratorExit</code> (#39). Only <code>Exception</code> subclasses are suppressed now.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details>
+        <summary><strong>4.2.4</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-07-15</span></summary>
+        <div class="body">
+          <p><strong>Fix:</strong> <code>_maybe_call</code> swallowing legitimate <code>TypeError</code> exceptions from the called function (#48). Only argument-mismatch errors trigger the fallback.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details>
+        <summary><strong>4.2.3</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-07-10</span></summary>
         <div class="body">
           <p>Documentation: rewrite the <code>AGENTS.md</code> Architecture section to match the actual repository layout. The previous text pointed AI agents to <code>backon/_sync.py</code>, <code>backon/_async.py</code>, and a non-existent <code>backon/_retry.py</code>. The new section documents the <code>_retry/</code> subpackage alongside all other modules.</p>
         </div>

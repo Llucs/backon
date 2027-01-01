@@ -189,9 +189,20 @@ class Retrying:
                 raise StopIteration
 
             max_time = _maybe_call(self._max_time)
-            seconds = _next_wait(
-                self._iter_wait, exc, self._jitter, self._iter_state.elapsed, max_time
-            )
+            try:
+                seconds = _next_wait(
+                    self._iter_wait,
+                    exc,
+                    self._jitter,
+                    self._iter_state.elapsed,
+                    max_time,
+                )
+            except StopIteration:
+                # the wait values ran out: end the retries with the failure,
+                # never by quietly ending the loop
+                if self._raise_on_giveup:
+                    raise exc from None
+                raise StopIteration from None
 
             sleep_fn = self._sleep or time_module.sleep
             if seconds > 0:

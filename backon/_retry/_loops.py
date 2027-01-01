@@ -98,7 +98,11 @@ def _retry_loop_sync(
     args=(),
     kwargs=None,
 ):
-    state = RetryState(target=target, args=args, kwargs=kwargs or {})
+    state = RetryState(
+        target=getattr(target, "__wrapped__", target),
+        args=args,
+        kwargs=kwargs or {},
+    )
     start_time = _now()
     state.start_time = start_time
     call_state = RetryCallState(
@@ -110,10 +114,10 @@ def _retry_loop_sync(
     wait = _init_wait_gen(wait_gen, wait_gen_kwargs)
 
     while True:
-        if rate_limit is not None and not rate_limit.acquire():
+        while rate_limit is not None and not rate_limit.acquire():
             wt = rate_limit.wait_time()
             _check_hot_loop()
-            sleep(wt)
+            sleep(wt if wt > 0 else 0.001)
         state.tries += 1
         state.elapsed = _now() - start_time
         call_state.attempt_number = state.tries
@@ -132,6 +136,10 @@ def _retry_loop_sync(
                         try:
                             ret = _fut.result(timeout=attempt_timeout)
                         except _FuturesTimeoutError:
+                            if _fut.done():
+                                # the target itself raised TimeoutError, which is
+                                # the same class as the future timeout on 3.11+
+                                raise
                             _fut.cancel()
                             raise AttemptTimeoutError() from None
                     finally:
@@ -284,7 +292,11 @@ async def _retry_loop_async(
     args=(),
     kwargs=None,
 ):
-    state = RetryState(target=target, args=args, kwargs=kwargs or {})
+    state = RetryState(
+        target=getattr(target, "__wrapped__", target),
+        args=args,
+        kwargs=kwargs or {},
+    )
     start_time = _now()
     state.start_time = start_time
     call_state = RetryCallState(
@@ -296,10 +308,10 @@ async def _retry_loop_async(
     wait = _init_wait_gen(wait_gen, wait_gen_kwargs)
 
     while True:
-        if rate_limit is not None and not rate_limit.acquire():
+        while rate_limit is not None and not rate_limit.acquire():
             wt = rate_limit.wait_time()
             _check_hot_loop()
-            await sleep(wt)
+            await sleep(wt if wt > 0 else 0.001)
         state.tries += 1
         state.elapsed = _now() - start_time
         call_state.attempt_number = state.tries

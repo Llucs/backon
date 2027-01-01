@@ -450,3 +450,167 @@ class TestHalfOpenSlotIsOnlyReleasedByItsOwner:
 
         # the interrupted call reserved nothing, so it must not free the probe's slot
         assert breaker._half_open_calls == 1
+
+
+class TestIteratorRaisesWhenWaitsRunOut:
+    def test_the_failure_is_raised_instead_of_ending_the_loop(self):
+        retrying = backon.Retrying(
+            backon.constant, interval=[0], exception=ValueError, logger=None
+        )
+
+        with pytest.raises(ValueError, match="lost"):
+            for attempt in retrying:
+                with attempt:
+                    raise ValueError("lost")
+
+    def test_a_quiet_iterator_still_stops(self):
+        retrying = backon.Retrying(
+            backon.constant,
+            interval=[0],
+            exception=ValueError,
+            logger=None,
+            raise_on_giveup=False,
+        )
+        attempts = 0
+        for attempt in retrying:
+            with attempt:
+                attempts += 1
+                raise ValueError("lost")
+        # one wait value is available, so the second attempt runs and then stops
+        assert attempts == 2
+
+
+class TestDecoratorReuseDoesNotDuplicateLogs:
+    def test_three_decorations_log_once_per_event(self):
+        import logging
+
+        messages = []
+        handler = logging.Handler()
+        handler.emit = lambda record: messages.append(record.getMessage())
+        log = logging.getLogger("backon")
+        log.addHandler(handler)
+        log.setLevel(logging.DEBUG)
+        try:
+            decorator = backon.on_exception(
+                backon.constant, ValueError, max_tries=2, interval=0
+            )
+
+            def target():
+                raise ValueError("boom")
+
+            decorator(target)
+            decorator(target)
+            third = decorator(target)
+            with pytest.raises(ValueError):
+                third()
+        finally:
+            log.removeHandler(handler)
+            log.setLevel(logging.CRITICAL)
+
+        assert len(messages) == 2, messages
+
+
+class TestDetailsTargetIsTheDecoratedFunction:
+    def test_on_backoff_sees_the_function_name(self):
+        names = []
+
+        @backon.on_exception(
+            backon.constant,
+            ValueError,
+            max_tries=2,
+            interval=0,
+            logger=None,
+            on_backoff=lambda details: names.append(details["target"].__name__),
+        )
+        def fetch():
+            raise ValueError("boom")
+
+        with pytest.raises(ValueError):
+            fetch()
+
+        assert names == ["fetch"]
+
+    def test_async_retries_see_the_function_name(self):
+        names = []
+
+        @backon.on_exception(
+            backon.constant,
+            ValueError,
+            max_tries=2,
+            interval=0,
+            logger=None,
+            on_backoff=lambda details: names.append(details["target"].__name__),
+        )
+        async def fetch_async():
+            raise ValueError("boom")
+
+        async def main():
+            with pytest.raises(ValueError):
+                await fetch_async()
+
+        asyncio.run(main())
+        assert names == ["fetch_async"]
+
+
+class TestRateLimiterGrantsTheSlot:
+    def test_two_calls_per_second_are_enforced_across_retries(self):
+        stamps = []
+
+        @backon.on_exception(
+            backon.constant,
+            ValueError,
+            max_tries=5,
+            interval=0,
+            jitter=None,
+            logger=None,
+            rate_limit=backon.RateLimiter(2, 1.0),
+        )
+        def target():
+            stamps.append(time.monotonic())
+            raise ValueError("boom")
+
+        with pytest.raises(ValueError):
+            target()
+
+        assert len(stamps) == 5
+        for earlier, later in zip(stamps, stamps[2:]):
+            assert later - earlier >= 0.95, stamps
+
+
+class TestTargetTimeoutErrorSurvivesAttemptTimeout:
+    def test_the_target_timeout_error_is_not_rewritten(self):
+        # the future re-raises the target's own TimeoutError, which is the class
+        # the loop uses to detect its own timeout (an alias on 3.11+)
+        from concurrent.futures import TimeoutError as FuturesTimeoutError
+
+        @backon.on_exception(
+            backon.constant,
+            ValueError,
+            max_tries=2,
+            interval=0,
+            attempt_timeout=5,
+            logger=None,
+        )
+        def target():
+            raise FuturesTimeoutError("from socket")
+
+        with pytest.raises(FuturesTimeoutError) as info:
+            target()
+
+        assert not isinstance(info.value, backon.AttemptTimeoutError)
+
+    def test_a_real_attempt_timeout_still_raises_its_own_error(self):
+        @backon.on_exception(
+            backon.constant,
+            ValueError,
+            max_tries=1,
+            interval=0,
+            attempt_timeout=0.01,
+            logger=None,
+        )
+        def target():
+            time.sleep(0.2)
+            return "late"
+
+        with pytest.raises(backon.AttemptTimeoutError):
+            target()

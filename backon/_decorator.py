@@ -117,6 +117,21 @@ def _build_retry_kw(
     }
 
 
+class _TargetCall:
+    """Call the decorated function while keeping its identity in the details."""
+
+    def __init__(self, fn, args, kwargs):
+        self.__wrapped__ = fn
+        self.__name__ = getattr(fn, "__name__", type(fn).__name__)
+        self.__qualname__ = getattr(fn, "__qualname__", self.__name__)
+        self._fn = fn
+        self._args = args
+        self._kwargs = kwargs
+
+    def __call__(self):
+        return self._fn(*self._args, **self._kwargs)
+
+
 def _make_retry_with(
     target: Callable[P, R],
     wait_gen: _WaitGenerator,
@@ -242,9 +257,6 @@ def on_predicate(
         if isinstance(target, staticmethod):
             target = cast(Callable[P, R], target.__func__)
 
-        nonlocal logger, on_success, on_backoff, on_giveup, on_attempt, before_sleep
-        nonlocal before, after
-
         (
             _r_logger,
             _r_on_success,
@@ -266,23 +278,23 @@ def on_predicate(
         )
 
         (
-            logger,
-            on_success,
-            on_backoff,
-            on_giveup,
-            on_attempt,
-            before_sleep,
-            before,
-            after,
+            _logger,
+            _on_success,
+            _on_backoff,
+            _on_giveup,
+            _on_attempt,
+            _before_sleep,
+            _before,
+            _after,
         ) = _prepare_handlers(
-            logger,
-            on_success,
-            on_backoff,
-            on_giveup,
-            on_attempt,
-            before_sleep,
-            before,
-            after,
+            _r_logger,
+            _r_on_success,
+            _r_on_backoff,
+            _r_on_giveup,
+            _r_on_attempt,
+            _r_before_sleep,
+            _r_before,
+            _r_after,
             backoff_log_level,
             giveup_log_level,
         )
@@ -294,16 +306,16 @@ def on_predicate(
             max_tries,
             max_time,
             jitter,
-            on_success,
-            on_backoff,
-            on_giveup,
-            on_attempt,
-            before_sleep,
+            _on_success,
+            _on_backoff,
+            _on_giveup,
+            _on_attempt,
+            _before_sleep,
             retry_error_callback,
             raise_on_giveup,
             wait_gen_kwargs,
-            before,
-            after,
+            _before,
+            _after,
             rate_limit,
             attempt_timeout,
         )
@@ -398,6 +410,10 @@ def on_predicate(
                 async def wrapped():
                     return await target(*args, **kwargs)
 
+                # keep the decorated function's identity for handler details
+                wrapped.__wrapped__ = target  # type: ignore[attr-defined]
+                wrapped.__name__ = getattr(target, "__name__", "target")
+
                 return cast(
                     R,
                     await _retry_async_inner(
@@ -423,7 +439,7 @@ def on_predicate(
                 return cast(
                     R,
                     _retry_sync_inner(
-                        lambda: target(*args, **kwargs),
+                        _TargetCall(target, args, kwargs),
                         wait_gen,
                         sleep=_sleep,
                         args=args,
@@ -467,9 +483,6 @@ def on_exception(
         if isinstance(target, staticmethod):
             target = cast(Callable[P, R], target.__func__)
 
-        nonlocal logger, on_success, on_backoff, on_giveup, on_attempt, before_sleep
-        nonlocal before, after
-
         (
             _r_logger,
             _r_on_success,
@@ -491,23 +504,23 @@ def on_exception(
         )
 
         (
-            logger,
-            on_success,
-            on_backoff,
-            on_giveup,
-            on_attempt,
-            before_sleep,
-            before,
-            after,
+            _logger,
+            _on_success,
+            _on_backoff,
+            _on_giveup,
+            _on_attempt,
+            _before_sleep,
+            _before,
+            _after,
         ) = _prepare_handlers(
-            logger,
-            on_success,
-            on_backoff,
-            on_giveup,
-            on_attempt,
-            before_sleep,
-            before,
-            after,
+            _r_logger,
+            _r_on_success,
+            _r_on_backoff,
+            _r_on_giveup,
+            _r_on_attempt,
+            _r_before_sleep,
+            _r_before,
+            _r_after,
             backoff_log_level,
             giveup_log_level,
         )
@@ -521,16 +534,16 @@ def on_exception(
             max_tries,
             max_time,
             jitter,
-            on_success,
-            on_backoff,
-            on_giveup,
-            on_attempt,
-            before_sleep,
+            _on_success,
+            _on_backoff,
+            _on_giveup,
+            _on_attempt,
+            _before_sleep,
             retry_error_callback,
             raise_on_giveup,
             wait_gen_kwargs,
-            before,
-            after,
+            _before,
+            _after,
             rate_limit,
             attempt_timeout,
         )
@@ -626,6 +639,10 @@ def on_exception(
                 async def wrapped():
                     return await target(*args, **kwargs)
 
+                # keep the decorated function's identity for handler details
+                wrapped.__wrapped__ = target  # type: ignore[attr-defined]
+                wrapped.__name__ = getattr(target, "__name__", "target")
+
                 return cast(
                     R,
                     await _retry_async_inner(
@@ -651,7 +668,7 @@ def on_exception(
                 return cast(
                     R,
                     _retry_sync_inner(
-                        lambda: target(*args, **kwargs),
+                        _TargetCall(target, args, kwargs),
                         wait_gen,
                         sleep=_sleep,
                         args=args,

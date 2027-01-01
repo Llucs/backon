@@ -709,6 +709,10 @@ The rest of the async API also works under trio: when no asyncio loop is running
 
 Handlers (`before`, `after`, `on_attempt`, `on_success`, `on_backoff`, `on_giveup`, `before_sleep`) may be plain functions or coroutine functions. An async handler is awaited when the retried function is async; passing one to a synchronous retry raises `TypeError`, because a synchronous retry loop cannot await it. The same applies to `giveup`, which must be synchronous.
 
+### Known Issues
+
+- **Generator targets are buffered.** `@on_exception` on a generator function runs the generator to completion before the first item reaches the caller, so a 10,000-item generator is consumed before the first `yield` and an infinite generator never returns. Streaming the items instead would duplicate data on every retry that happens after the first item was handed over, which is worse than the delay: a retried stream has no way to know what the consumer already kept. Buffering keeps delivery exactly-once at the cost of latency; a streaming mode is tracked in [#62](https://github.com/Llucs/backon/issues/62).
+
 ### Retry Context Inspection
 
 Check if code is running inside a retry and get the current attempt number anywhere in the call stack:

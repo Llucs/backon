@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Changelog — backon</title>
-<meta name="description" content="Release history and changelog for backon, from version 3.0.0 through 4.5.1.">
+<meta name="description" content="Release history and changelog for backon, from version 3.0.0 through 4.5.2.">
 <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../css/style.css">
 </head>
@@ -46,13 +46,25 @@
     </div>
 
     <div class="alert alert-info" style="margin-bottom: 32px;">
-      <strong>Latest version:</strong> 4.5.1 (2027-01-01) &middot;
+      <strong>Latest version:</strong> 4.5.2 (2027-01-01) &middot;
       <a href="https://pypi.org/project/backon/" target="_blank">View on PyPI</a>
     </div>
 
     <div class="api-card">
       <details open>
-        <summary><strong>4.5.1</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2027-01-01</span> <span class="tag tag-new" style="margin-left: 8px;">LATEST</span></summary>
+        <summary><strong>4.5.2</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2027-01-01</span> <span class="tag tag-new" style="margin-left: 8px;">LATEST</span></summary>
+        <div class="body">
+          <p><strong>Coverage:</strong> the modules that used to be excluded from measurement are measured and tested for real. Total coverage goes from 92% to 99% with 825 tests, and <code>fail_under</code> moves to 97 so the level is locked in.</p>
+          <p><strong>Tests:</strong> <code>_trio.py</code> (7% &rarr; 100%) is now driven under <code>trio.run</code>: predicate and exception retries, giveup (sync, async, custom wait), <code>max_tries</code>/<code>max_time</code>, <code>attempt_timeout</code> on both paths, handler wrapping, the disabled path, <code>staticmethod</code> targets and the "trio is not installed" refusal. <code>_hedging.py</code> (90% &rarr; 100%) covers all hedges failing, hedge timeout, the <code>on_hedge</code> decorator and the <code>HedgingRetrying</code> context managers. The deprecated <code>_sync</code>/<code>_async</code> shims (0% &rarr; 100%) warn and point at the new API.</p>
+          <p><strong>Fix:</strong> in the trio loop, a custom wait returned by <code>giveup</code> ignored <code>max_tries</code>/<code>max_time</code> and retried forever.</p>
+          <p><strong>Fix:</strong> in the trio loop, when the wait generator was exhausted on the <code>attempt_timeout</code> path, re-raising the <code>StopIteration</code> inside the coroutine surfaced as <code>RuntimeError: coroutine raised StopIteration</code> instead of the timeout error.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details open>
+        <summary><strong>4.5.1</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2027-01-01</span></summary>
         <div class="body">
           <p><strong>Fix:</strong> an invalid <code>max_hedge</code> died inside the executor (<code>ValueError: max_workers must be greater than 0</code>) or ended in <code>HedgeError</code> after creating nothing. It is rejected up front with a clear <code>ValueError</code>, and a non-int raises <code>TypeError</code> (#80).</p>
           <p><strong>Fix:</strong> <code>on_hedge</code> fired once with <code>hedge_count == max_hedge</code>; it fires once per hedge request with the running count, sync and async (#51).</p>

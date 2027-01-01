@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Changelog — backon</title>
-<meta name="description" content="Release history and changelog for backon, from version 3.0.0 through 4.5.0.">
+<meta name="description" content="Release history and changelog for backon, from version 3.0.0 through 4.5.1.">
 <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../css/style.css">
 </head>
@@ -46,13 +46,32 @@
     </div>
 
     <div class="alert alert-info" style="margin-bottom: 32px;">
-      <strong>Latest version:</strong> 4.5.0 (2027-01-01) &middot;
+      <strong>Latest version:</strong> 4.5.1 (2027-01-01) &middot;
       <a href="https://pypi.org/project/backon/" target="_blank">View on PyPI</a>
     </div>
 
     <div class="api-card">
       <details open>
-        <summary><strong>4.5.0</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2027-01-01</span> <span class="tag tag-new" style="margin-left: 8px;">LATEST</span></summary>
+        <summary><strong>4.5.1</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2027-01-01</span> <span class="tag tag-new" style="margin-left: 8px;">LATEST</span></summary>
+        <div class="body">
+          <p><strong>Fix:</strong> an invalid <code>max_hedge</code> died inside the executor (<code>ValueError: max_workers must be greater than 0</code>) or ended in <code>HedgeError</code> after creating nothing. It is rejected up front with a clear <code>ValueError</code>, and a non-int raises <code>TypeError</code> (#80).</p>
+          <p><strong>Fix:</strong> <code>on_hedge</code> fired once with <code>hedge_count == max_hedge</code>; it fires once per hedge request with the running count, sync and async (#51).</p>
+          <p><strong>Fix:</strong> <code>retry_all</code> dropped the custom wait returned by a sub-condition, so a float from one condition was lost; <code>retry_any</code> already kept it (#41).</p>
+          <p><strong>Fix:</strong> a retry handler (<code>on_success</code>, <code>on_backoff</code>, <code>on_giveup</code>, <code>on_attempt</code>, <code>before_sleep</code>, <code>before</code>, <code>after</code>) passed as a string was split into one handler per character and failed later with <code>'str' object is not callable</code>; a non-callable retry handler raises a clear <code>TypeError</code> (#34).</p>
+          <p><strong>Fix:</strong> <code>RetryingCaller</code>/<code>AsyncRetryingCaller</code> turned an empty <code>wait_gen_kwargs</code> dict into <code>None</code> (#29).</p>
+          <p><strong>Fix:</strong> <code>state.idle_for</code> summed the total elapsed time on every failure, so it grew quadratically; it counts the time actually spent waiting now (#33).</p>
+          <p><strong>Fix:</strong> <code>wait_combine</code> and <code>+</code> sent every shared kwarg to every generator, so <code>wait_combine(expo, constant)</code> with <code>base=</code> and <code>interval=</code> raised <code>TypeError</code>. Each generator receives the kwargs it accepts, nested compositions route them to their leaves, and a kwarg nobody accepts is reported (#52).</p>
+          <p><strong>Fix:</strong> the fast path exposed no <code>start_time</code>, <code>idle_for</code>, <code>target</code> or <code>outcome.wait</code>, so <code>stop_before_delay</code> silently behaved like <code>stop_after_delay</code>; the fields are exposed and the upcoming wait is resolved before <code>stop()</code> runs (#35, #45).</p>
+          <p><strong>Fix:</strong> a rejected wait-generator kwarg reported the private class name; the error names the parameter, the accepted parameters, and points out that <code>condition</code>/<code>stop</code>/<code>name</code> belong to the retry call (#53).</p>
+          <p><strong>Docs:</strong> <code>wait_chain</code> is described as cycling through its generators (#55), and <code>attempt_timeout</code> documents that a synchronous call already running in its worker thread cannot be interrupted (#82).</p>
+          <p><strong>Tests:</strong> every fix has a regression test that fails on 4.5.0.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details open>
+        <summary><strong>4.5.0</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2027-01-01</span></summary>
         <div class="body">
           <p><strong>Fix:</strong> an exception outside the <code>exception=</code> list was swallowed into <code>None</code> when <code>raise_on_giveup=False</code>, and <code>retry_error_callback</code> ran for it. Non-retryable exceptions always propagate now.</p>
           <p><strong>Fix:</strong> <code>TryAgain</code> running out of retries returned <code>None</code>; it raises <code>RetryError</code> now.</p>

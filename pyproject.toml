@@ -63,6 +63,7 @@ test = [
     "pytest>=8",
     "pytest-asyncio>=0.24",
     "pytest-cov>=6",
+    "trio>=0.25",
 ]
 
 [tool.coverage.run]

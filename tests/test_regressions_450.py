@@ -769,3 +769,34 @@ class TestBotFindings:
 
         trio.run(main)
         assert len(calls) == 3
+
+    def test_cancelled_breaker_retrying_call_releases_the_slot(self):
+        breaker = backon.CircuitBreaker(
+            failure_threshold=1, recovery_timeout=0.01, half_open_max_calls=1
+        )
+        retrying = backon.BreakerRetrying(
+            backon.constant, breaker=breaker, max_tries=1, jitter=None, sleep=noop
+        )
+
+        def boom():
+            raise ValueError("x")
+
+        with pytest.raises(ValueError):
+            retrying.call(boom)
+        time.sleep(0.02)
+        assert breaker.state is CircuitBreakerState.HALF_OPEN
+
+        async def slow():
+            await asyncio.sleep(5)
+
+        async def main():
+            task = asyncio.create_task(retrying.async_call(slow))
+            await asyncio.sleep(0.01)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            assert (
+                await retrying.async_call(lambda: asyncio.sleep(0, result="ok")) == "ok"
+            )
+
+        asyncio.run(main())

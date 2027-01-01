@@ -1,3 +1,26 @@
+## 4.5.3 - 2027-01-01
+
+Bugs found by exercising the public API on 4.5.2.
+
+### Fixed
+
+- `hedge()` without `max_tries` left the losing hedges retrying after the winner returned, so the process never exited. A losing hedge now stops at its next decision point and its sleep is interrupted, in the sync and the async API.
+- A `BaseException` (`KeyboardInterrupt`, `SystemExit`) during a `HALF_OPEN` trial did not give the trial slot back, leaving the breaker shut for every later caller. It is released now, in `CircuitBreaker` and in `BreakerRetrying`, sync and async.
+- Running out of retries on `TryAgain` raised `RetryError` without calling `on_giveup` or `retry_error_callback`. Exhausting `TryAgain` is a giveup, so it now reports one, sync and async.
+- Async hedging only worked under asyncio: `@on_hedge` on an async function raised `RuntimeError: no running event loop` under trio. The async hedge now uses a trio nursery and cancel scope when no asyncio loop is running.
+- `expo`, `wait_random_exponential` and `fibo` raised `OverflowError` once the wait left the float range (an uncapped exponential after ~1024 retries, a float base earlier). A wait that leaves the range, or a product that comes out non-finite, saturates at the largest representable wait now, and still stops at `max_value` when it is set.
+- An async handler passed to a synchronous retry (`before`, `on_backoff`, ...) was silently dropped with a `RuntimeWarning`. It raises a clear `TypeError` now.
+- Iterating a `Retrying` whose wait generator runs out (a finite `interval=[...]` list) ended the loop silently and swallowed the failure; it raises the failure now, like any other giveup.
+- Reusing one decorator on several functions duplicated every log record: each decoration added its handlers to the shared closure. Handlers are built per decoration now.
+- `details["target"]` was the internal wrapper instead of the decorated function, so `details["target"].__name__` reported a lambda.
+- `RateLimiter` waited out a refused attempt and then ran it anyway, so a window could carry one call more than allowed. It waits until the limiter grants the slot.
+- On Python 3.11+ (`concurrent.futures.TimeoutError` is an alias of the builtin there), a target raising its own `TimeoutError` was reported as `AttemptTimeoutError`. The loop tells the two apart by whether the future finished.
+
+### Documentation
+
+- `attempt_timeout` and the async handler rules are spelled out in the README.
+- Known issue: generator targets are buffered, and why that is the deliberate choice (#62).
+
 ## 4.5.2 - 2027-01-01
 
 Tests and coverage only; the library behaviour is unchanged.

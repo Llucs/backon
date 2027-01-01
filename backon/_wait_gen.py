@@ -4,8 +4,12 @@ import inspect
 import itertools
 import math
 import random
+import sys
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any
+
+#: what an uncapped exponential or fibonacci wait grows to before it stops
+_MAX_WAIT = sys.float_info.max
 
 
 class _Wait:
@@ -121,11 +125,13 @@ class _Expo(_Wait):
 
     def next(self, send_value=None) -> float:
         try:
-            a = self._factor * self._base**self._n
+            a = float(self._factor * self._base**self._n)
         except OverflowError:
-            if self._max_value is None:
-                raise
-            a = float(self._max_value)
+            # the wait is out of the float range: saturate at the cap, or at the
+            # largest representable wait when there is no cap (#2f)
+            a = float(self._max_value) if self._max_value is not None else _MAX_WAIT
+        if not math.isfinite(a):
+            a = float(self._max_value) if self._max_value is not None else _MAX_WAIT
         if self._max_value is None or a < self._max_value:
             self._n += 1
             return a
@@ -174,7 +180,10 @@ class _Fibo(_Wait):
         if self._max_value is None or self._a < self._max_value:
             result = self._a
             self._a, self._b = self._b, self._a + self._b
-            return float(result)
+            try:
+                return float(result)
+            except OverflowError:
+                return _MAX_WAIT
         return float(self._max_value)
 
 
@@ -231,9 +240,11 @@ class _WaitRandomExponential(_Wait):
 
     def next(self, send_value=None) -> float:
         try:
-            a = self._multiplier * self._exp_base**self._n
+            a = float(self._multiplier * self._exp_base**self._n)
         except OverflowError:
-            a = float(self._max_value) if self._max_value is not None else float("inf")
+            a = float(self._max_value) if self._max_value is not None else _MAX_WAIT
+        if not math.isfinite(a):
+            a = float(self._max_value) if self._max_value is not None else _MAX_WAIT
         if self._max_value is not None and a > self._max_value:
             a = self._max_value
         if a < self._min_value:

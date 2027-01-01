@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import re
+import sys
 import time
 from datetime import timedelta
 
@@ -515,11 +516,12 @@ class TestNewBranches:
         with pytest.raises(TypeError, match="synchronous"):
             condition(state)
 
-    def test_expo_raises_without_a_cap_and_saturates_with_one(self):
+    def test_expo_saturates_with_and_without_a_cap(self):
+        # 4.5.3: an uncapped exponential wait saturates instead of raising
+        # OverflowError once it leaves the float range
         wait = backon.expo(base=2, factor=0.5)
         wait._n = 2000
-        with pytest.raises(OverflowError):
-            wait.next()
+        assert wait.next() == sys.float_info.max
 
         capped = backon.expo(base=2, factor=0.5, max_value=10)
         capped._n = 2000

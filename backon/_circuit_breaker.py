@@ -122,15 +122,23 @@ class CircuitBreaker:
         current_state = self.state
         if current_state == CircuitBreakerState.OPEN:
             raise CircuitOpenError(self._name)
+        reserved = False
         if current_state == CircuitBreakerState.HALF_OPEN:
             with self._lock:
                 if self._half_open_calls >= self._half_open_max_calls:
                     raise CircuitOpenError(self._name)
                 self._half_open_calls += 1
+                reserved = True
         try:
             result = fn(*args, **kwargs)
         except Exception:
             self.record_failure()
+            raise
+        except BaseException:
+            # KeyboardInterrupt and friends are not failures, but a slot this
+            # call reserved has to come back or the breaker stays shut
+            if reserved:
+                self._release_half_open_slot()
             raise
         self.record_success()
         return result
@@ -141,18 +149,25 @@ class CircuitBreaker:
         current_state = self.state
         if current_state == CircuitBreakerState.OPEN:
             raise CircuitOpenError(self._name)
+        reserved = False
         if current_state == CircuitBreakerState.HALF_OPEN:
             with self._lock:
                 if self._half_open_calls >= self._half_open_max_calls:
                     raise CircuitOpenError(self._name)
                 self._half_open_calls += 1
+                reserved = True
         try:
             result = await fn(*args, **kwargs)
         except asyncio.CancelledError:
-            self._release_half_open_slot()
+            if reserved:
+                self._release_half_open_slot()
             raise
         except Exception:
             self.record_failure()
+            raise
+        except BaseException:
+            if reserved:
+                self._release_half_open_slot()
             raise
         self.record_success()
         return result
@@ -237,15 +252,21 @@ class BreakerRetrying:
         current_state = self._breaker.state
         if current_state == CircuitBreakerState.OPEN:
             raise CircuitOpenError(self._breaker.name)
+        reserved = False
         if current_state == CircuitBreakerState.HALF_OPEN:
             with self._breaker._lock:
                 if self._breaker._half_open_calls >= self._breaker._half_open_max_calls:
                     raise CircuitOpenError(self._breaker.name)
                 self._breaker._half_open_calls += 1
+                reserved = True
         try:
             result = self._retrying.call(target, *args, **kwargs)
         except Exception:
             self._breaker.record_failure()
+            raise
+        except BaseException:
+            if reserved:
+                self._breaker._release_half_open_slot()
             raise
         if _gave_up(self._retrying):
             self._breaker.record_failure()
@@ -259,18 +280,25 @@ class BreakerRetrying:
         current_state = self._breaker.state
         if current_state == CircuitBreakerState.OPEN:
             raise CircuitOpenError(self._breaker.name)
+        reserved = False
         if current_state == CircuitBreakerState.HALF_OPEN:
             with self._breaker._lock:
                 if self._breaker._half_open_calls >= self._breaker._half_open_max_calls:
                     raise CircuitOpenError(self._breaker.name)
                 self._breaker._half_open_calls += 1
+                reserved = True
         try:
             result = await self._retrying.async_call(target, *args, **kwargs)
         except asyncio.CancelledError:
-            self._breaker._release_half_open_slot()
+            if reserved:
+                self._breaker._release_half_open_slot()
             raise
         except Exception:
             self._breaker.record_failure()
+            raise
+        except BaseException:
+            if reserved:
+                self._breaker._release_half_open_slot()
             raise
         if _gave_up(self._retrying):
             self._breaker.record_failure()

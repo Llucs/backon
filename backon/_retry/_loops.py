@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as _FuturesTimeoutError
 
@@ -22,13 +23,49 @@ from backon._state import (
 )
 
 
-def _try_again_exhausted(outcome, raise_on_giveup):
-    """TryAgain ran out of retries: honour raise_on_giveup like any other giveup."""
+async def _try_again_exhausted_async(
+    outcome, raise_on_giveup, state=None, on_giveup=(), retry_error_callback=None
+):
+    """The async twin of _try_again_exhausted: await the handlers."""
     error = RetryError(outcome)
+    outcome.exception = error
+    if state is not None:
+        details = state.to_details()
+        details["exception"] = error
+        await _call_hdlrs_async(on_giveup, details)
+        if retry_error_callback is not None:
+            result = retry_error_callback(details)
+            if inspect.isawaitable(result):
+                return await result
+            return result
     if raise_on_giveup:
         raise error
-    # keep the failure visible in the outcome for callers that inspect it
+    return None
+
+
+def _try_again_exhausted(
+    outcome,
+    raise_on_giveup,
+    state=None,
+    on_giveup=(),
+    retry_error_callback=None,
+    call_handlers=None,
+):
+    """TryAgain ran out of retries: report it like any other giveup.
+
+    A giveup runs ``on_giveup`` and ``retry_error_callback``; running out of
+    retries on TryAgain is a giveup, so it does the same.
+    """
+    error = RetryError(outcome)
     outcome.exception = error
+    if state is not None:
+        details = state.to_details()
+        details["exception"] = error
+        (call_handlers or _call_hdlrs)(on_giveup, details)
+        if retry_error_callback is not None:
+            return retry_error_callback(details)
+    if raise_on_giveup:
+        raise error
     return None
 
 
@@ -61,7 +98,11 @@ def _retry_loop_sync(
     args=(),
     kwargs=None,
 ):
-    state = RetryState(target=target, args=args, kwargs=kwargs or {})
+    state = RetryState(
+        target=getattr(target, "__wrapped__", target),
+        args=args,
+        kwargs=kwargs or {},
+    )
     start_time = _now()
     state.start_time = start_time
     call_state = RetryCallState(
@@ -73,10 +114,10 @@ def _retry_loop_sync(
     wait = _init_wait_gen(wait_gen, wait_gen_kwargs)
 
     while True:
-        if rate_limit is not None and not rate_limit.acquire():
+        while rate_limit is not None and not rate_limit.acquire():
             wt = rate_limit.wait_time()
             _check_hot_loop()
-            sleep(wt)
+            sleep(wt if wt > 0 else 0.001)
         state.tries += 1
         state.elapsed = _now() - start_time
         call_state.attempt_number = state.tries
@@ -95,6 +136,10 @@ def _retry_loop_sync(
                         try:
                             ret = _fut.result(timeout=attempt_timeout)
                         except _FuturesTimeoutError:
+                            if _fut.done():
+                                # the target itself raised TimeoutError, which is
+                                # the same class as the future timeout on 3.11+
+                                raise
                             _fut.cancel()
                             raise AttemptTimeoutError() from None
                     finally:
@@ -111,9 +156,21 @@ def _retry_loop_sync(
                 try:
                     seconds = _next_wait(wait, None, jitter, state.elapsed, max_time)
                 except StopIteration:
-                    return _try_again_exhausted(outcome, raise_on_giveup)
+                    return _try_again_exhausted(
+                        outcome,
+                        raise_on_giveup,
+                        state,
+                        on_giveup,
+                        retry_error_callback,
+                    )
                 if stop(state):
-                    return _try_again_exhausted(outcome, raise_on_giveup)
+                    return _try_again_exhausted(
+                        outcome,
+                        raise_on_giveup,
+                        state,
+                        on_giveup,
+                        retry_error_callback,
+                    )
                 details = state.to_details()
                 details["wait"] = seconds
                 _call_hdlrs(before_sleep, details)
@@ -235,7 +292,11 @@ async def _retry_loop_async(
     args=(),
     kwargs=None,
 ):
-    state = RetryState(target=target, args=args, kwargs=kwargs or {})
+    state = RetryState(
+        target=getattr(target, "__wrapped__", target),
+        args=args,
+        kwargs=kwargs or {},
+    )
     start_time = _now()
     state.start_time = start_time
     call_state = RetryCallState(
@@ -247,10 +308,10 @@ async def _retry_loop_async(
     wait = _init_wait_gen(wait_gen, wait_gen_kwargs)
 
     while True:
-        if rate_limit is not None and not rate_limit.acquire():
+        while rate_limit is not None and not rate_limit.acquire():
             wt = rate_limit.wait_time()
             _check_hot_loop()
-            await sleep(wt)
+            await sleep(wt if wt > 0 else 0.001)
         state.tries += 1
         state.elapsed = _now() - start_time
         call_state.attempt_number = state.tries
@@ -279,9 +340,21 @@ async def _retry_loop_async(
                 try:
                     seconds = _next_wait(wait, None, jitter, state.elapsed, max_time)
                 except StopIteration:
-                    return _try_again_exhausted(outcome, raise_on_giveup)
+                    return await _try_again_exhausted_async(
+                        outcome,
+                        raise_on_giveup,
+                        state,
+                        on_giveup,
+                        retry_error_callback,
+                    )
                 if stop(state):
-                    return _try_again_exhausted(outcome, raise_on_giveup)
+                    return await _try_again_exhausted_async(
+                        outcome,
+                        raise_on_giveup,
+                        state,
+                        on_giveup,
+                        retry_error_callback,
+                    )
                 details = state.to_details()
                 details["wait"] = seconds
                 await _call_hdlrs_async(before_sleep, details)

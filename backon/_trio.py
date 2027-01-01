@@ -116,7 +116,7 @@ def retry_predicate(
                         ret = await target(*args, **kwargs)
                 else:
                     ret = await target(*args, **kwargs)
-            except (trio.TooSlowError, AttemptTimeoutError) as timeout_exc:
+            except (trio.TooSlowError, AttemptTimeoutError):
                 max_tries_exceeded = tries == max_tries_value
                 max_time_exceeded = (
                     max_time_value is not None and elapsed >= max_time_value

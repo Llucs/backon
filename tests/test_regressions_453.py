@@ -338,3 +338,115 @@ class TestAsyncHedgingUnderTrio:
 
         with pytest.raises(backon.HedgeError):
             trio.run(main)
+
+
+class TestAsyncGiveupOnTryAgainExhaustion:
+    def test_an_async_on_giveup_is_awaited(self):
+        seen = []
+
+        async def on_giveup(details):
+            seen.append(details["tries"])
+
+        async def target():
+            raise TryAgain()
+
+        async def main():
+            with pytest.raises(RetryError):
+                await backon.retry(
+                    target,
+                    backon.constant,
+                    max_tries=2,
+                    jitter=None,
+                    on_giveup=on_giveup,
+                )
+
+        asyncio.run(main())
+        assert seen == [2]
+
+    def test_an_async_retry_error_callback_is_awaited(self):
+        async def target():
+            raise TryAgain()
+
+        async def callback(details):
+            return "fallback"
+
+        async def main():
+            return await backon.retry(
+                target,
+                backon.constant,
+                max_tries=2,
+                jitter=None,
+                retry_error_callback=callback,
+            )
+
+        assert asyncio.run(main()) == "fallback"
+
+
+class TestLosingHedgeStartsNoNewCall:
+    def test_the_loser_does_not_call_the_target_again(self):
+        import threading
+
+        lock = threading.Lock()
+        calls = []
+
+        def target():
+            with lock:
+                calls.append(threading.current_thread().name)
+                me = len(calls)
+            if me == 1:
+                time.sleep(0.05)
+                return "ok"
+            return None
+
+        assert (
+            backon.hedge(
+                target, backon.constant, max_hedge=2, jitter=None, interval=0.2
+            )
+            == "ok"
+        )
+        settled = len(calls)
+        time.sleep(0.5)
+        assert len(calls) == settled
+
+
+class TestHalfOpenSlotIsOnlyReleasedByItsOwner:
+    def test_a_call_that_reserved_nothing_does_not_free_the_probe_slot(self):
+        import threading
+
+        breaker = CircuitBreaker(
+            failure_threshold=1, recovery_timeout=0.05, half_open_max_calls=1
+        )
+        entered = threading.Event()
+        release = threading.Event()
+        outcome = {}
+
+        def slow_from_closed():
+            entered.set()
+            release.wait(2)
+            raise KeyboardInterrupt
+
+        def run():
+            try:
+                breaker.call(slow_from_closed)
+            except BaseException as exc:  # noqa: BLE001 - recorded for the assertion
+                outcome["exc"] = exc
+
+        worker = threading.Thread(target=run)
+        worker.start()
+        entered.wait(2)
+
+        # the breaker opens and the recovery window passes while that call runs
+        with pytest.raises(ValueError):
+            breaker.call(lambda: (_ for _ in ()).throw(ValueError("boom")))
+        time.sleep(0.08)
+        assert breaker.state.name == "HALF_OPEN"
+
+        # a probe holds the only slot
+        breaker._half_open_calls = 1
+
+        release.set()
+        worker.join(2)
+        assert isinstance(outcome.get("exc"), KeyboardInterrupt)
+
+        # the interrupted call reserved nothing, so it must not free the probe's slot
+        assert breaker._half_open_calls == 1

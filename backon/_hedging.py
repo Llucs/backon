@@ -98,6 +98,10 @@ def _make_hedge_target(target, args, kwargs):
     return lambda: target(*args, **kwargs)
 
 
+class _HedgeAborted(BaseException):
+    """Raised inside a losing hedge so it cannot start another target call."""
+
+
 class _HedgeStop:
     """Stop a hedge that lost the race, in addition to its own limits.
 
@@ -143,15 +147,18 @@ def _hedge_sync(
     def hedge_sleep(seconds: float) -> None:
         # wake up as soon as another hedge has returned
         finished.wait(seconds)
+        if finished.is_set():
+            raise _HedgeAborted
 
-    first_exc = None
-    futures: set = set()
-    executor = ThreadPoolExecutor(max_workers=max_hedge)
-    try:
-        for _i in range(max_hedge):
-            fut = executor.submit(
-                _retry_sync_inner,
-                _make_hedge_target(target, args, kw or {}),
+    def guarded_target() -> T:
+        if finished.is_set():
+            raise _HedgeAborted
+        return target(*args, **(kw or {}))
+
+    def run_hedge():
+        try:
+            return _retry_sync_inner(
+                guarded_target,
                 wait_gen,
                 condition=condition,
                 max_tries=max_tries,
@@ -170,6 +177,15 @@ def _hedge_sync(
                 kwargs=kw or {},
                 stop=stop,
             )
+        except _HedgeAborted:
+            return None
+
+    first_exc = None
+    futures: set = set()
+    executor = ThreadPoolExecutor(max_workers=max_hedge)
+    try:
+        for _i in range(max_hedge):
+            fut = executor.submit(run_hedge)
             futures.add(fut)
             for handler in on_hedge_list:
                 handler(

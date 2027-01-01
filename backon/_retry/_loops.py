@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as _FuturesTimeoutError
 
@@ -22,8 +23,33 @@ from backon._state import (
 )
 
 
-def _try_again_exhausted(
+async def _try_again_exhausted_async(
     outcome, raise_on_giveup, state=None, on_giveup=(), retry_error_callback=None
+):
+    """The async twin of _try_again_exhausted: await the handlers."""
+    error = RetryError(outcome)
+    outcome.exception = error
+    if state is not None:
+        details = state.to_details()
+        details["exception"] = error
+        await _call_hdlrs_async(on_giveup, details)
+        if retry_error_callback is not None:
+            result = retry_error_callback(details)
+            if inspect.isawaitable(result):
+                return await result
+            return result
+    if raise_on_giveup:
+        raise error
+    return None
+
+
+def _try_again_exhausted(
+    outcome,
+    raise_on_giveup,
+    state=None,
+    on_giveup=(),
+    retry_error_callback=None,
+    call_handlers=None,
 ):
     """TryAgain ran out of retries: report it like any other giveup.
 
@@ -35,7 +61,7 @@ def _try_again_exhausted(
     if state is not None:
         details = state.to_details()
         details["exception"] = error
-        _call_hdlrs(on_giveup, details)
+        (call_handlers or _call_hdlrs)(on_giveup, details)
         if retry_error_callback is not None:
             return retry_error_callback(details)
     if raise_on_giveup:
@@ -302,7 +328,7 @@ async def _retry_loop_async(
                 try:
                     seconds = _next_wait(wait, None, jitter, state.elapsed, max_time)
                 except StopIteration:
-                    return _try_again_exhausted(
+                    return await _try_again_exhausted_async(
                         outcome,
                         raise_on_giveup,
                         state,
@@ -310,7 +336,7 @@ async def _retry_loop_async(
                         retry_error_callback,
                     )
                 if stop(state):
-                    return _try_again_exhausted(
+                    return await _try_again_exhausted_async(
                         outcome,
                         raise_on_giveup,
                         state,

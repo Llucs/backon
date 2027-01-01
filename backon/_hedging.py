@@ -4,6 +4,7 @@ import asyncio
 import functools
 import inspect
 import operator
+import threading
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor
@@ -12,7 +13,7 @@ from typing import Any, TypeVar, cast
 
 from backon._jitter import full_jitter
 from backon._retry import _retry_async_inner, _retry_sync_inner
-from backon._retry._helpers import _make_default_condition
+from backon._retry._helpers import _make_default_condition, _make_default_stop
 from backon._typing import (
     P,
     R,
@@ -97,6 +98,23 @@ def _make_hedge_target(target, args, kwargs):
     return lambda: target(*args, **kwargs)
 
 
+class _HedgeStop:
+    """Stop a hedge that lost the race, in addition to its own limits.
+
+    Without this a losing hedge keeps retrying after the winner has returned,
+    and the caller's process never exits while those threads are alive.
+    """
+
+    __slots__ = ("_event", "_inner")
+
+    def __init__(self, event: threading.Event, inner: Any) -> None:
+        self._event = event
+        self._inner = inner
+
+    def __call__(self, state: Any) -> bool:
+        return self._event.is_set() or bool(self._inner(state))
+
+
 def _hedge_sync(
     target: Callable[..., T],
     wait_gen: _WaitGenerator = expo,
@@ -119,6 +137,12 @@ def _hedge_sync(
         on_hedge_list = list(on_hedge) if hasattr(on_hedge, "__iter__") else [on_hedge]
 
     condition = _make_default_condition(exception, None, predicate)
+    finished = threading.Event()
+    stop = _HedgeStop(finished, _make_default_stop(max_tries, max_time))
+
+    def hedge_sleep(seconds: float) -> None:
+        # wake up as soon as another hedge has returned
+        finished.wait(seconds)
 
     first_exc = None
     futures: set = set()
@@ -138,12 +162,13 @@ def _hedge_sync(
                 on_giveup=None,
                 on_attempt=None,
                 before_sleep=None,
-                sleep=None,
+                sleep=hedge_sleep,
                 retry_error_callback=None,
                 raise_on_giveup=True,
                 wait_gen_kwargs=wait_gen_kwargs,
                 args=args,
                 kwargs=kw or {},
+                stop=stop,
             )
             futures.add(fut)
             for handler in on_hedge_list:
@@ -171,6 +196,7 @@ def _hedge_sync(
                 if first_exc is None:
                     first_exc = exc
     finally:
+        finished.set()
         for fut in futures:
             fut.cancel()
         executor.shutdown(wait=False, cancel_futures=True)
@@ -202,6 +228,29 @@ async def _hedge_async(
         on_hedge_list = list(on_hedge) if hasattr(on_hedge, "__iter__") else [on_hedge]
 
     condition = _make_default_condition(exception, None, predicate)
+    finished = threading.Event()
+    stop = _HedgeStop(finished, _make_default_stop(max_tries, max_time))
+
+    if _running_under_trio():
+        return cast(
+            T,
+            await _hedge_async_trio(
+                target,
+                wait_gen,
+                condition=condition,
+                stop=stop,
+                finished=finished,
+                on_hedge_list=on_hedge_list,
+                args=args,
+                kw=kw or {},
+                max_hedge=max_hedge,
+                max_tries=max_tries,
+                max_time=max_time,
+                jitter=jitter,
+                timeout=timeout,
+                wait_gen_kwargs=wait_gen_kwargs,
+            ),
+        )
 
     async def run_hedge():
         return await _retry_async_inner(
@@ -222,6 +271,7 @@ async def _hedge_async(
             wait_gen_kwargs=wait_gen_kwargs,
             args=args,
             kwargs=kw or {},
+            stop=stop,
         )
 
     tasks = []
@@ -252,9 +302,108 @@ async def _hedge_async(
                 if first_exc is None:
                     first_exc = exc
     finally:
+        finished.set()
         for task in pending:
             task.cancel()
 
+    if first_exc is not None:
+        raise first_exc
+    raise HedgeError("all hedged requests failed")
+
+
+def _running_under_trio() -> bool:
+    """True when an async hedge runs under trio instead of asyncio."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            import trio  # noqa: F401
+        except ImportError:
+            return False
+        return True
+    return False
+
+
+async def _hedge_async_trio(
+    target,
+    wait_gen,
+    *,
+    condition,
+    stop,
+    finished,
+    on_hedge_list,
+    args,
+    kw,
+    max_hedge,
+    max_tries,
+    max_time,
+    jitter,
+    timeout,
+    wait_gen_kwargs,
+):
+    """Hedge with trio primitives; asyncio.create_task has no trio equivalent."""
+    import trio
+
+    first_exc = None
+    winner: list = []
+
+    async def run_hedge(nursery, index):
+        nonlocal first_exc
+        for handler in on_hedge_list:
+            handler(
+                {
+                    "max_hedge": max_hedge,
+                    "target": target,
+                    "hedge_count": index + 1,
+                }
+            )  # type: ignore[typeddict-item, typeddict-unknown-key]
+        try:
+            value = await _retry_async_inner(
+                lambda: target(*args, **kw),
+                wait_gen,
+                condition=condition,
+                max_tries=max_tries,
+                max_time=max_time,
+                jitter=jitter,
+                on_success=None,
+                on_backoff=None,
+                on_giveup=None,
+                on_attempt=None,
+                before_sleep=None,
+                sleep=trio.sleep,
+                retry_error_callback=None,
+                raise_on_giveup=True,
+                wait_gen_kwargs=wait_gen_kwargs,
+                args=args,
+                kwargs=kw,
+                stop=stop,
+            )
+        except trio.Cancelled:
+            raise
+        except BaseException as exc:
+            if first_exc is None:
+                first_exc = exc
+            return
+        if not winner:
+            winner.append(value)
+        nursery.cancel_scope.cancel()
+
+    async def run_all():
+        async with trio.open_nursery() as nursery:
+            for index in range(max_hedge):
+                nursery.start_soon(run_hedge, nursery, index)
+
+    try:
+        if timeout is None:
+            await run_all()
+        else:
+            with trio.move_on_after(timeout):
+                await run_all()
+    finally:
+        finished.set()
+
+    if winner:
+        return cast(T, winner[0])
     if first_exc is not None:
         raise first_exc
     raise HedgeError("all hedged requests failed")

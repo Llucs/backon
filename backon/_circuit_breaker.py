@@ -132,6 +132,11 @@ class CircuitBreaker:
         except Exception:
             self.record_failure()
             raise
+        except BaseException:
+            # KeyboardInterrupt and friends are not failures, but the trial slot
+            # has to come back or the breaker stays shut for every caller
+            self._release_half_open_slot()
+            raise
         self.record_success()
         return result
 
@@ -153,6 +158,9 @@ class CircuitBreaker:
             raise
         except Exception:
             self.record_failure()
+            raise
+        except BaseException:
+            self._release_half_open_slot()
             raise
         self.record_success()
         return result
@@ -247,6 +255,9 @@ class BreakerRetrying:
         except Exception:
             self._breaker.record_failure()
             raise
+        except BaseException:
+            self._breaker._release_half_open_slot()
+            raise
         if _gave_up(self._retrying):
             self._breaker.record_failure()
             return cast(R, result)
@@ -271,6 +282,9 @@ class BreakerRetrying:
             raise
         except Exception:
             self._breaker.record_failure()
+            raise
+        except BaseException:
+            self._breaker._release_half_open_slot()
             raise
         if _gave_up(self._retrying):
             self._breaker.record_failure()

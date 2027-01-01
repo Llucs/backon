@@ -16,7 +16,15 @@ class _RetryAction(Enum):
 def _call_hdlrs(hdlrs, details):
     if hdlrs:
         for h in hdlrs:
-            h(details)
+            result = h(details)
+            if inspect.isawaitable(result):
+                if inspect.iscoroutine(result):
+                    result.close()
+                raise TypeError(
+                    f"handler {getattr(h, '__name__', h)!r} is asynchronous and cannot "
+                    "be awaited inside the synchronous retry loop; use a synchronous "
+                    "handler, or retry an async function"
+                )
 
 
 async def _call_hdlrs_async(handlers, details):

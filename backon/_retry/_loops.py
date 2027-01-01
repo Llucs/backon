@@ -22,13 +22,24 @@ from backon._state import (
 )
 
 
-def _try_again_exhausted(outcome, raise_on_giveup):
-    """TryAgain ran out of retries: honour raise_on_giveup like any other giveup."""
+def _try_again_exhausted(
+    outcome, raise_on_giveup, state=None, on_giveup=(), retry_error_callback=None
+):
+    """TryAgain ran out of retries: report it like any other giveup.
+
+    A giveup runs ``on_giveup`` and ``retry_error_callback``; running out of
+    retries on TryAgain is a giveup, so it does the same.
+    """
     error = RetryError(outcome)
+    outcome.exception = error
+    if state is not None:
+        details = state.to_details()
+        details["exception"] = error
+        _call_hdlrs(on_giveup, details)
+        if retry_error_callback is not None:
+            return retry_error_callback(details)
     if raise_on_giveup:
         raise error
-    # keep the failure visible in the outcome for callers that inspect it
-    outcome.exception = error
     return None
 
 
@@ -111,9 +122,21 @@ def _retry_loop_sync(
                 try:
                     seconds = _next_wait(wait, None, jitter, state.elapsed, max_time)
                 except StopIteration:
-                    return _try_again_exhausted(outcome, raise_on_giveup)
+                    return _try_again_exhausted(
+                        outcome,
+                        raise_on_giveup,
+                        state,
+                        on_giveup,
+                        retry_error_callback,
+                    )
                 if stop(state):
-                    return _try_again_exhausted(outcome, raise_on_giveup)
+                    return _try_again_exhausted(
+                        outcome,
+                        raise_on_giveup,
+                        state,
+                        on_giveup,
+                        retry_error_callback,
+                    )
                 details = state.to_details()
                 details["wait"] = seconds
                 _call_hdlrs(before_sleep, details)
@@ -279,9 +302,21 @@ async def _retry_loop_async(
                 try:
                     seconds = _next_wait(wait, None, jitter, state.elapsed, max_time)
                 except StopIteration:
-                    return _try_again_exhausted(outcome, raise_on_giveup)
+                    return _try_again_exhausted(
+                        outcome,
+                        raise_on_giveup,
+                        state,
+                        on_giveup,
+                        retry_error_callback,
+                    )
                 if stop(state):
-                    return _try_again_exhausted(outcome, raise_on_giveup)
+                    return _try_again_exhausted(
+                        outcome,
+                        raise_on_giveup,
+                        state,
+                        on_giveup,
+                        retry_error_callback,
+                    )
                 details = state.to_details()
                 details["wait"] = seconds
                 await _call_hdlrs_async(before_sleep, details)

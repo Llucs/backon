@@ -1,3 +1,20 @@
+## 4.5.3 - 2027-01-01
+
+Bugs found by exercising the public API on 4.5.2.
+
+### Fixed
+
+- `hedge()` without `max_tries` left the losing hedges retrying after the winner returned, so the process never exited. A losing hedge now stops at its next decision point and its sleep is interrupted, in the sync and the async API.
+- A `BaseException` (`KeyboardInterrupt`, `SystemExit`) during a `HALF_OPEN` trial did not give the trial slot back, leaving the breaker shut for every later caller. It is released now, in `CircuitBreaker` and in `BreakerRetrying`, sync and async.
+- Running out of retries on `TryAgain` raised `RetryError` without calling `on_giveup` or `retry_error_callback`. Exhausting `TryAgain` is a giveup, so it now reports one, sync and async.
+- Async hedging only worked under asyncio: `@on_hedge` on an async function raised `RuntimeError: no running event loop` under trio. The async hedge now uses a trio nursery and cancel scope when no asyncio loop is running.
+- `expo`, `wait_random_exponential` and `fibo` raised `OverflowError` once the wait left the float range (an uncapped exponential after ~1024 retries, a float base earlier). They saturate at the largest representable wait now, and still stop at `max_value` when it is set.
+- An async handler passed to a synchronous retry (`before`, `on_backoff`, ...) was silently dropped with a `RuntimeWarning`. It raises a clear `TypeError` now.
+
+### Documentation
+
+- `attempt_timeout` and the async handler rules are spelled out in the README.
+
 ## 4.5.2 - 2027-01-01
 
 Tests and coverage only; the library behaviour is unchanged.

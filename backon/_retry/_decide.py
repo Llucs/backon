@@ -22,10 +22,9 @@ def _call_hdlrs(hdlrs, details):
 async def _call_hdlrs_async(handlers, details):
     if handlers:
         for handler in handlers:
-            if inspect.iscoroutinefunction(handler):
-                await handler(details)
-            else:
-                handler(details)
+            result = handler(details)
+            if inspect.isawaitable(result):
+                await result
 
 
 def _decide_outcome(

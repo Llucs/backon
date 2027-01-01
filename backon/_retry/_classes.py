@@ -242,6 +242,9 @@ class Retrying:
                 "or pass a sync function"
             )
 
+        if not self._enabled:
+            return target(*args, **kwargs)
+
         def wrapped():
             return target(*args, **kwargs)
 
@@ -285,6 +288,9 @@ class Retrying:
     async def async_call(
         self, target: Callable[..., Any], *args: Any, **kwargs: Any
     ) -> Any:
+        if not self._enabled:
+            return await target(*args, **kwargs)
+
         async def wrapped():
             return await target(*args, **kwargs)
 

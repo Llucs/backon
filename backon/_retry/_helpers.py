@@ -22,9 +22,15 @@ def _to_seconds(value: float | int | timedelta) -> float:
 def _make_default_stop(max_tries, max_time):
     stops = []
     if max_tries is not None:
-        stops.append(stop_after_attempt(max_tries))
+        if callable(max_tries):
+            stops.append(lambda state: state.tries >= max_tries())
+        else:
+            stops.append(stop_after_attempt(max_tries))
     if max_time is not None:
-        stops.append(stop_after_delay(_to_seconds(max_time)))
+        if callable(max_time):
+            stops.append(lambda state: state.elapsed >= _to_seconds(max_time()))
+        else:
+            stops.append(stop_after_delay(_to_seconds(max_time)))
     if not stops:
         return stop_never()
     return stop_any(*stops)

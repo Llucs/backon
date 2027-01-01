@@ -251,7 +251,7 @@ async def _retry_loop_async(
 
         with _retry_context_manager(state.tries):
             await _call_hdlrs_async(on_attempt, state.to_details())
-            _call_hdlrs(before, state.to_details())
+            await _call_hdlrs_async(before, state.to_details())
 
             _exc = None
             try:

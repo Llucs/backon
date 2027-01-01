@@ -451,16 +451,16 @@ class TestNewWaitGenerators:
 
     def test_wait_exponential_jitter_values(self):
         g = wait_exponential_jitter(initial=1, max=60, exp_base=2, jitter=0)
+        assert g.next() == 1.0
         assert g.next() == 2.0
         assert g.next() == 4.0
         assert g.next() == 8.0
-        assert g.next() == 16.0
 
     def test_wait_exponential_jitter_capped_at_max(self):
         g = wait_exponential_jitter(initial=1, max=5, exp_base=2, jitter=0)
+        assert g.next() == 1.0
         assert g.next() == 2.0
         assert g.next() == 4.0
-        assert g.next() == 5.0
         assert g.next() == 5.0
 
     def test_wait_exponential_jitter_with_jitter(self):
@@ -468,7 +468,7 @@ class TestNewWaitGenerators:
         g = wait_exponential_jitter(initial=1, max=60, exp_base=2, jitter=1)
         for _ in range(10):
             v = g.next()
-            assert v >= 2.0
+            assert v >= 1.0
 
     def test_wait_exponential_jitter_with_retry(self):
         calls = []

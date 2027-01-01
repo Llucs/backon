@@ -64,6 +64,8 @@ def _next_wait(wait, send_value, jitter, elapsed, max_time):
         seconds = min(seconds, max_backoff)
 
     if max_time is not None:
+        if callable(max_time):
+            max_time = max_time()
         if isinstance(max_time, timedelta):
             max_time = max_time.total_seconds()
         seconds = min(seconds, max_time - elapsed)

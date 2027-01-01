@@ -86,17 +86,26 @@ class CircuitBreaker:
 
     def record_success(self) -> None:
         with self._lock:
+            if self._state == CircuitBreakerState.OPEN:
+                # A call that started before the breaker opened; it says nothing
+                # about the current health of the target.
+                return
             self._failure_count = 0
             self._consecutive_successes += 1
             if self._state == CircuitBreakerState.HALF_OPEN:
                 self._state = CircuitBreakerState.CLOSED
+                self._half_open_calls = 0
 
     def record_failure(self) -> None:
         with self._lock:
             self._failure_count += 1
             self._consecutive_successes = 0
             self._last_failure_time = time.monotonic()
-            if self._failure_count >= self._failure_threshold:
+            if self._state == CircuitBreakerState.HALF_OPEN:
+                # the trial call failed: back to OPEN with a fresh recovery window
+                self._state = CircuitBreakerState.OPEN
+                self._half_open_calls = 0
+            elif self._failure_count >= self._failure_threshold:
                 self._state = CircuitBreakerState.OPEN
 
     def call(self, fn: Callable[..., R], *args: Any, **kwargs: Any) -> R:

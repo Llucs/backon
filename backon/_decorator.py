@@ -1,6 +1,19 @@
 from __future__ import annotations
 
 import asyncio
+
+
+def _default_async_sleep(seconds):
+    """asyncio.sleep when a loop is running, trio.sleep otherwise."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            import trio
+        except ImportError:
+            return asyncio.sleep(seconds)
+        return trio.sleep(seconds)
+    return asyncio.sleep(seconds)
 import functools
 import inspect
 import logging
@@ -102,8 +115,8 @@ def _build_retry_kw(
 ) -> dict[str, Any]:
     return {
         "condition": condition,
-        "max_tries": _maybe_call(max_tries),
-        "max_time": _maybe_call(max_time),
+        "max_tries": max_tries,
+        "max_time": max_time,
         "jitter": jitter,
         "on_success": on_success,
         "on_backoff": on_backoff,
@@ -207,7 +220,7 @@ def _make_retry_with(
         _wg = kw.pop("wait_gen", wait_gen)
         _extra = kw.pop(extra_name, extra_value)
 
-        _wk = dict(wait_gen_kwargs or {})
+        _wk = dict(wait_gen_kwargs or {}) if _wg is wait_gen else {}
         for k in list(kw):
             if k not in known:
                 _wk[k] = kw.pop(k)
@@ -337,7 +350,7 @@ def on_predicate(
         )
 
         if inspect.isasyncgenfunction(target):
-            _sleep = sleep or asyncio.sleep
+            _sleep = sleep or _default_async_sleep
 
             async def _collect_async_gen(agen):
                 result = []
@@ -391,7 +404,7 @@ def on_predicate(
             return cast(Callable[P, R], wrapper)
 
         if inspect.iscoroutinefunction(target):
-            _sleep = sleep or asyncio.sleep
+            _sleep = sleep or _default_async_sleep
 
             @functools.wraps(target)
             async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
@@ -565,7 +578,7 @@ def on_exception(
         )
 
         if inspect.isasyncgenfunction(target):
-            _sleep = sleep or asyncio.sleep
+            _sleep = sleep or _default_async_sleep
 
             async def _collect_async_gen(agen):
                 result = []
@@ -619,7 +632,7 @@ def on_exception(
             return cast(Callable[P, R], wrapper)
 
         if inspect.iscoroutinefunction(target):
-            _sleep = sleep or asyncio.sleep
+            _sleep = sleep or _default_async_sleep
 
             @functools.wraps(target)
             async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:

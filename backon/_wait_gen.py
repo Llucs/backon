@@ -130,6 +130,8 @@ class _Expo(_Wait):
             # the wait is out of the float range: saturate at the cap, or at the
             # largest representable wait when there is no cap (#2f)
             a = float(self._max_value) if self._max_value is not None else _MAX_WAIT
+        if not math.isfinite(a):
+            a = float(self._max_value) if self._max_value is not None else _MAX_WAIT
         if self._max_value is None or a < self._max_value:
             self._n += 1
             return a
@@ -240,6 +242,8 @@ class _WaitRandomExponential(_Wait):
         try:
             a = float(self._multiplier * self._exp_base**self._n)
         except OverflowError:
+            a = float(self._max_value) if self._max_value is not None else _MAX_WAIT
+        if not math.isfinite(a):
             a = float(self._max_value) if self._max_value is not None else _MAX_WAIT
         if self._max_value is not None and a > self._max_value:
             a = self._max_value

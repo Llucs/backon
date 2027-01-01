@@ -11,6 +11,7 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor
 from concurrent.futures import wait as futures_wait
 from typing import Any, TypeVar, cast
 
+from backon._common import _apply_test_overrides
 from backon._jitter import full_jitter
 from backon._retry import _retry_async_inner, _retry_sync_inner
 from backon._retry._helpers import _make_default_condition, _make_default_stop
@@ -142,7 +143,8 @@ def _hedge_sync(
 
     condition = _make_default_condition(exception, None, predicate)
     finished = threading.Event()
-    stop = _HedgeStop(finished, _make_default_stop(max_tries, max_time))
+    _tries, _time = _apply_test_overrides(max_tries, max_time)
+    stop = _HedgeStop(finished, _make_default_stop(_tries, _time))
 
     def hedge_sleep(seconds: float) -> None:
         # wake up as soon as another hedge has returned
@@ -245,7 +247,8 @@ async def _hedge_async(
 
     condition = _make_default_condition(exception, None, predicate)
     finished = threading.Event()
-    stop = _HedgeStop(finished, _make_default_stop(max_tries, max_time))
+    _tries, _time = _apply_test_overrides(max_tries, max_time)
+    stop = _HedgeStop(finished, _make_default_stop(_tries, _time))
 
     if _running_under_trio():
         return cast(
@@ -402,6 +405,7 @@ async def _hedge_async_trio(
             return
         if not winner:
             winner.append(value)
+        finished.set()
         nursery.cancel_scope.cancel()
 
     async def run_all():

@@ -125,6 +125,7 @@ Requires Python 3.9+.
 ```python
 import backon
 
+
 @backon.on_exception(backon.expo, ValueError, max_tries=3)
 def fetch_data():
     return api.call()
@@ -159,7 +160,9 @@ with backon.Retrying(backon.expo, exception=ValueError, max_tries=3) as r:
 Async variant:
 
 ```python
-async with backon.Retrying(backon.constant, exception=ValueError, max_tries=3, interval=0.5) as r:
+async with backon.Retrying(
+    backon.constant, exception=ValueError, max_tries=3, interval=0.5
+) as r:
     result = await r.async_call(fetch_data)
 ```
 
@@ -177,8 +180,7 @@ Retry when the decorated function raises one of the specified exceptions.
 
 ```python
 @backon.on_exception(backon.expo, (ValueError, TimeoutError), max_tries=5)
-def fetch():
-    ...
+def fetch(): ...
 ```
 
 | Argument | Type | Default | Description |
@@ -203,7 +205,7 @@ def fetch():
 | `giveup_log_level` | `int` | `logging.ERROR` | Log level for giveup messages |
 | `sleep` | `Callable[[float], Any]` | `None` | Custom sleep function |
 | `rate_limit` | `RateLimiter` or `None` | `None` | Rate limiter to throttle retry calls |
-| `attempt_timeout` | `float` or `None` | `None` | Maximum time in seconds for a single attempt |
+| `attempt_timeout` | `float` or `None` | `None` | Maximum time in seconds for a single attempt. A synchronous call already running in its worker thread cannot be interrupted: the retry loop moves on, and the thread finishes in the background |
 | `**wait_gen_kwargs` | varies | — | Extra kwargs passed to the wait generator (e.g. `base=3`, `interval=0.5`) |
 
 #### `@backon.on_predicate(wait_gen, predicate, ...)`
@@ -212,8 +214,7 @@ Retry while the predicate matches the return value.
 
 ```python
 @backon.on_predicate(backon.constant, predicate=lambda x: x is None, max_tries=5)
-def poll():
-    ...
+def poll(): ...
 ```
 
 Accepts all parameters from `on_exception` except `exception` and `giveup`. Adds:
@@ -228,8 +229,8 @@ Every decorated function (sync, async, generator) exposes a `.retry_with()` meth
 
 ```python
 @backon.on_exception(backon.expo, ValueError, max_tries=5)
-def fetch():
-    ...
+def fetch(): ...
+
 
 # Override max_tries
 wrapped = fetch.retry_with(max_tries=3)
@@ -275,7 +276,9 @@ If `target` is a coroutine function, `retry()` returns a coroutine. Otherwise it
 with backon.Retrying(backon.expo, exception=ValueError, max_tries=3) as r:
     r.call(my_function)
 
-async with backon.Retrying(backon.constant, exception=ValueError, max_tries=3, interval=0.5) as r:
+async with backon.Retrying(
+    backon.constant, exception=ValueError, max_tries=3, interval=0.5
+) as r:
     await r.async_call(my_async_function)
 ```
 
@@ -333,8 +336,8 @@ All wait generators are callables that produce a sequence of wait times. Pass ex
 | `decay` | `(initial_value=1, decay_factor=1, min_value=None)` | Exponential decay: `initial * e^(-t * decay_factor)` |
 | `wait_random_exponential` | `(multiplier=1, max_value=None, exp_base=2, min_value=0)` | Randomized exponential (uniform random between 0 and the exponential value) |
 | `wait_incrementing` | `(start=1, increment=1, max_value=None)` | Linear increment: `start + n * increment` |
-| `wait_chain` | `(*generators)` | Sequentially play through multiple generators |
-| `wait_combine` | `(*generators)` | Sum all generator wait values per step (same as `+`) |
+| `wait_chain` | `(*generators)` | Cycles through the generators, one wait value each in turn |
+| `wait_combine` | `(*generators)` | Sum all generator wait values per step (same as `+`); each generator receives the kwargs it accepts |
 | `wait_exception` | `(value=Callable)` | Dynamic wait based on the caught exception |
 | `wait_random` | `(min=0, max=1)` | Uniform random wait between min and max |
 | `wait_exponential_jitter` | `(initial=1, max=60, exp_base=2, jitter=1)` | Exponential backoff with added random jitter |
@@ -343,15 +346,17 @@ All wait generators are callables that produce a sequence of wait times. Pass ex
 **Composition:** Combine wait generators with `+` (sums the waits of every generator, per step) or `wait_combine` (the same thing, spelled out):
 
 ```python
-# Sequential: wait_chain(expo, constant)
+# Cycle through the generators: wait_chain(expo, constant)
 wait_strategy = backon.expo(base=3) + backon.constant(interval=0.5)
 
 # Sum per step: wait_combine(expo, constant) — same kwargs to all sub-generators
 from backon import wait_combine
 
-@backon.on_exception(wait_combine(backon.expo, backon.constant), ValueError, max_tries=3)
-def fetch():
-    ...
+
+@backon.on_exception(
+    wait_combine(backon.expo, backon.constant), ValueError, max_tries=3
+)
+def fetch(): ...
 ```
 
 `wait_combine` calls all sub-generators with the same kwargs on each step and returns the sum — useful when you want combined behaviors on every retry rather than a sequence.
@@ -415,8 +420,7 @@ condition = retry_all(
 
 ```python
 @backon.on_exception(backon.expo, ValueError, jitter=backon.full_jitter)
-def f():
-    ...
+def f(): ...
 ```
 
 | Jitter | Effect |
@@ -435,15 +439,17 @@ Handlers receive a `details` dict with contextual information:
 def handler(details):
     print(f"Attempt {details['tries']}, elapsed {details['elapsed']:.2f}s")
 
+
 @backon.on_exception(
-    backon.expo, ValueError, max_tries=3,
+    backon.expo,
+    ValueError,
+    max_tries=3,
     on_attempt=handler,
     on_backoff=handler,
     on_success=handler,
     on_giveup=handler,
 )
-def f():
-    ...
+def f(): ...
 ```
 
 Available keys in `details`:
@@ -465,8 +471,8 @@ Available keys in `details`:
 Useful in tests to disable retry logic globally:
 
 ```python
-backon.disable()   # skip retry, call function directly
-backon.enable()    # re-enable retry
+backon.disable()  # skip retry, call function directly
+backon.enable()  # re-enable retry
 ```
 
 Per-instance toggle via `Retrying.enabled`:
@@ -491,13 +497,16 @@ def gen():
     raise ValueError("fail")
     yield 3  # reached on retry
 
+
 result = list(gen())  # [1, 2, 3]
+
 
 @backon.on_exception(backon.expo, ValueError, max_tries=3)
 async def agen():
     yield 1
     raise ValueError("fail")
     yield 2
+
 
 result = [item async for item in agen()]  # [1, 2]
 ```
@@ -519,6 +528,7 @@ All three APIs work with async functions transparently:
 async def fetch():
     return await api.call()
 
+
 result = await backon.retry(fetch, backon.expo, exception=ValueError, max_tries=3)
 
 async with backon.Retrying(backon.expo, exception=ValueError, max_tries=3) as r:
@@ -533,22 +543,27 @@ Replace the default sleep for testing or special environments:
 
 ```python
 @backon.on_exception(
-    backon.expo, ValueError, max_tries=3,
+    backon.expo,
+    ValueError,
+    max_tries=3,
     sleep=lambda s: print(f"waiting {s}s"),
 )
-def f():
-    ...
+def f(): ...
+
 
 # With asyncio.Event for testing
 import asyncio
 
 event = asyncio.Event()
+
+
 @backon.on_exception(
-    backon.expo, ValueError, max_tries=3,
+    backon.expo,
+    ValueError,
+    max_tries=3,
     sleep=backon.sleep_using_event(event),
 )
-async def f():
-    ...
+async def f(): ...
 ```
 
 ---
@@ -564,9 +579,9 @@ from backon import RateLimiter
 
 limiter = RateLimiter(max_calls=10, period=1.0)  # max 10 calls per second
 
+
 @backon.on_exception(backon.expo, ValueError, max_tries=5, rate_limit=limiter)
-def fetch():
-    ...
+def fetch(): ...
 ```
 
 `RateLimitError` is raised only by direct `RateLimiter.__call__` / `RateLimiter.acquire` usage. Inside a retry loop (`rate_limit=...`), exceeding the limit just throttles — the loop sleeps for the computed backoff before the next attempt, and `RateLimitError` is never raised.
@@ -578,6 +593,7 @@ Raise `TryAgain` inside a retried function to force an immediate retry, bypassin
 ```python
 import backon
 from backon import TryAgain
+
 
 @backon.on_exception(backon.expo, ValueError, max_tries=3)
 def fetch():
@@ -595,7 +611,8 @@ Circuit breaker with three states: CLOSED (normal), OPEN (failing), HALF_OPEN (t
 from backon import CircuitBreaker, BreakerRetrying, CircuitOpenError
 
 breaker = BreakerRetrying(
-    backon.expo, max_tries=3,
+    backon.expo,
+    max_tries=3,
     breaker=CircuitBreaker(
         failure_threshold=5,
         recovery_timeout=60.0,
@@ -626,10 +643,11 @@ from backon import hedge, HedgingRetrying, on_hedge
 # Functional
 result = hedge(fetch, backon.expo, max_hedge=3)
 
+
 # Decorator
 @on_hedge(backon.expo, max_hedge=3)
-def fetch():
-    ...
+def fetch(): ...
+
 
 # Context manager
 with HedgingRetrying(backon.expo, max_hedge=3) as h:
@@ -646,9 +664,13 @@ with HedgingRetrying(backon.expo, max_hedge=3) as h:
 
 ```python
 from backon import (
-    disable_retries, enable_retries,
-    test_config, limit_retries, remove_backoff,
-    assert_retried, assert_not_retried,
+    disable_retries,
+    enable_retries,
+    test_config,
+    limit_retries,
+    remove_backoff,
+    assert_retried,
+    assert_not_retried,
 )
 
 # Context manager that skips retry for a block
@@ -674,9 +696,9 @@ Retry with the trio async framework. The trio helpers live in the `backon._trio`
 ```python
 from backon._trio import retry_exception, retry_predicate
 
+
 @retry_exception(backon.expo, ValueError, max_tries=3)
-async def fetch():
-    ...
+async def fetch(): ...
 ```
 
 Requires `trio` to be installed.
@@ -688,9 +710,11 @@ Check if code is running inside a retry and get the current attempt number anywh
 ```python
 from backon import is_retrying, get_attempt_number
 
+
 def log_attempt():
     if is_retrying():
         print(f"This is attempt #{get_attempt_number()}")
+
 
 @backon.on_exception(backon.expo, ValueError, max_tries=3)
 def fetch():
@@ -708,9 +732,9 @@ Override the wait time per attempt by returning a `float` from the `giveup` call
 def respect_retry_after(exc: HTTPError) -> float:
     return exc.response.headers.get("Retry-After", 1.0)
 
+
 @backon.on_exception(backon.expo, HTTPError, giveup=respect_retry_after)
-def fetch():
-    ...
+def fetch(): ...
 ```
 
 ### Hot Loop Detection

@@ -141,7 +141,8 @@ class TestOnHedgeDecorator:
             return "ok"
 
         target()
-        assert fired == [3]
+        # once per hedge request, with the running hedge count (#51)
+        assert fired == [1, 2, 3]
 
 
 class TestHedgingRetrying:

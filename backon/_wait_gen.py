@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 import itertools
 import math
 import random
@@ -34,6 +35,18 @@ class _Wait:
         return _CombinedWait(other, self)
 
 
+def _accepted_kwargs(wait: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
+    """The subset of ``kwargs`` this wait generator's constructor accepts (#52)."""
+    cls = getattr(wait, "_cls", None) or type(wait)
+    try:
+        params = inspect.signature(cls.__init__).parameters
+    except (TypeError, ValueError):
+        return dict(kwargs)
+    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return dict(kwargs)
+    return {k: v for k, v in kwargs.items() if k in params}
+
+
 class _CombinedWait(_Wait):
     def __init__(self, *waits: _Wait) -> None:
         super().__init__()
@@ -43,7 +56,22 @@ class _CombinedWait(_Wait):
         return sum(w.next(send_value) for w in self._waits)
 
     def __call__(self, **kwargs: Any) -> _CombinedWait:
-        return _CombinedWait(*(w(**kwargs) for w in self._waits))
+        if not kwargs:
+            return _CombinedWait(*(w() for w in self._waits))
+        new_waits = []
+        handled: set[str] = set()
+        for w in self._waits:
+            accepted = _accepted_kwargs(w, kwargs)
+            handled.update(accepted)
+            new_waits.append(w(**accepted))
+        unknown = set(kwargs) - handled
+        if unknown:
+            raise TypeError(
+                "unexpected wait generator parameter(s): "
+                f"{', '.join(sorted(unknown))}; "
+                "no wait generator in this combination accepts them"
+            )
+        return _CombinedWait(*new_waits)
 
     def __add__(self, other: _Wait) -> _CombinedWait:
         if isinstance(other, _CombinedWait):
@@ -241,7 +269,22 @@ class _WaitChain(_Wait):
         self._idx = 0
 
     def __call__(self, **kwargs: Any) -> _WaitChain:
-        return _WaitChain(*(w(**kwargs) for w in self._waits))
+        if not kwargs:
+            return _WaitChain(*(w() for w in self._waits))
+        new_waits = []
+        handled: set[str] = set()
+        for w in self._waits:
+            accepted = _accepted_kwargs(w, kwargs)
+            handled.update(accepted)
+            new_waits.append(w(**accepted))
+        unknown = set(kwargs) - handled
+        if unknown:
+            raise TypeError(
+                "unexpected wait generator parameter(s): "
+                f"{', '.join(sorted(unknown))}; "
+                "no wait generator in this chain accepts them"
+            )
+        return _WaitChain(*new_waits)
 
     def next(self, send_value=None) -> float:
         if not self._waits:

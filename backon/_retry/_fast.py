@@ -29,21 +29,25 @@ def _try_again_exhausted(outcome, raise_on_giveup):
 
 
 class _FastOutcome:
-    __slots__ = ("exception", "not_retryable", "tries", "value")
+    __slots__ = ("exception", "not_retryable", "tries", "value", "wait")
 
     def __init__(self):
         self.exception = None
         self.not_retryable = False
         self.tries = 0
         self.value = None
+        self.wait = 0.0
 
 
 class _FastState:
-    __slots__ = ("elapsed", "outcome", "tries")
+    __slots__ = ("elapsed", "idle_for", "outcome", "start_time", "target", "tries")
 
     def __init__(self):
         self.tries = 0
         self.elapsed = 0.0
+        self.idle_for = 0.0
+        self.start_time = 0.0
+        self.target = None
         self.outcome = _FastOutcome()
 
 
@@ -101,6 +105,8 @@ def _retry_fast_sync(
 ):
     state = _FastState()
     start_time = _now()
+    state.start_time = start_time
+    state.target = target
     wait = _init_wait_gen(wait_gen, wait_gen_kwargs)
 
     while True:
@@ -121,11 +127,13 @@ def _retry_fast_sync(
                 seconds = _next_wait(wait, None, jitter, state.elapsed, max_time)
             except StopIteration:
                 return _try_again_exhausted(state.outcome, raise_on_giveup)
+            state.outcome.wait = seconds
             if stop(state):
                 return _try_again_exhausted(state.outcome, raise_on_giveup)
             if seconds > 0:
                 _check_hot_loop()
                 sleep(seconds)
+                state.idle_for += seconds
             continue
         except Exception as e:
             state.elapsed = _now() - start_time
@@ -155,13 +163,7 @@ def _retry_fast_sync(
             else:
                 seconds = None
 
-        if stop(state):
-            if exc is not None:
-                if raise_on_giveup:
-                    raise exc
-                return None
-            return ret
-
+        exhausted = False
         if seconds is None:
             try:
                 seconds = _next_wait(
@@ -172,15 +174,28 @@ def _retry_fast_sync(
                     max_time,
                 )
             except StopIteration:
-                if exc is not None:
-                    if raise_on_giveup:
-                        raise exc from None
-                    return None
-                return ret
+                exhausted = True
+                seconds = 0.0
+        state.outcome.wait = seconds
+
+        if stop(state):
+            if exc is not None:
+                if raise_on_giveup:
+                    raise exc
+                return None
+            return ret
+
+        if exhausted:
+            if exc is not None:
+                if raise_on_giveup:
+                    raise exc from None
+                return None
+            return ret
 
         if seconds > 0:
             _check_hot_loop()
             sleep(seconds)
+            state.idle_for += seconds
 
 
 async def _retry_fast_async(
@@ -196,6 +211,8 @@ async def _retry_fast_async(
 ):
     state = _FastState()
     start_time = _now()
+    state.start_time = start_time
+    state.target = target
     wait = _init_wait_gen(wait_gen, wait_gen_kwargs)
 
     while True:
@@ -215,11 +232,13 @@ async def _retry_fast_async(
                 seconds = _next_wait(wait, None, jitter, state.elapsed, max_time)
             except StopIteration:
                 return _try_again_exhausted(state.outcome, raise_on_giveup)
+            state.outcome.wait = seconds
             if stop(state):
                 return _try_again_exhausted(state.outcome, raise_on_giveup)
             if seconds > 0:
                 _check_hot_loop()
                 await sleep(seconds)
+                state.idle_for += seconds
             continue
         except Exception as e:
             state.elapsed = _now() - start_time
@@ -249,13 +268,7 @@ async def _retry_fast_async(
             else:
                 seconds = None
 
-        if stop(state):
-            if exc is not None:
-                if raise_on_giveup:
-                    raise exc
-                return None
-            return ret
-
+        exhausted = False
         if seconds is None:
             try:
                 seconds = _next_wait(
@@ -266,15 +279,28 @@ async def _retry_fast_async(
                     max_time,
                 )
             except StopIteration:
-                if exc is not None:
-                    if raise_on_giveup:
-                        raise exc from None
-                    return None
-                return ret
+                exhausted = True
+                seconds = 0.0
+        state.outcome.wait = seconds
+
+        if stop(state):
+            if exc is not None:
+                if raise_on_giveup:
+                    raise exc
+                return None
+            return ret
+
+        if exhausted:
+            if exc is not None:
+                if raise_on_giveup:
+                    raise exc from None
+                return None
+            return ret
 
         if seconds > 0:
             _check_hot_loop()
             await sleep(seconds)
+            state.idle_for += seconds
 
 
 def _retry_fast_sync_inner(

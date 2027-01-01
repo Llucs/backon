@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import inspect
-
 from datetime import timedelta
 
 from backon._conditions import (

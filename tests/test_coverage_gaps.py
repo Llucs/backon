@@ -19,7 +19,6 @@ from backon._conditions import (
 )
 from backon._rate_limiter import RateLimiter
 from backon._retry._classes import Retrying, RetryingCaller, _RetryAttempt
-from backon._state import RetryError
 from backon._retry._decide import _decide_outcome, _RetryAction
 from backon._retry._helpers import _make_default_condition, _make_default_stop
 from backon._retry._inner import _retry_async_inner, _retry_sync_inner
@@ -27,6 +26,7 @@ from backon._state import (
     Attempt,
     AttemptTimeoutError,
     RetryCallState,
+    RetryError,
     RetryState,
     TryAgain,
 )

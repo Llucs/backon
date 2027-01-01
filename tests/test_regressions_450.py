@@ -205,7 +205,9 @@ class TestHedging:
             return "quick"
 
         start = time.monotonic()
-        assert backon.hedge(target, backon.constant, max_hedge=2, interval=0.01) == "quick"
+        assert (
+            backon.hedge(target, backon.constant, max_hedge=2, interval=0.01) == "quick"
+        )
         assert time.monotonic() - start < 0.6
 
     def test_a_failed_hedge_does_not_discard_a_successful_one(self):
@@ -279,6 +281,7 @@ class TestCircuitBreaker:
 
         time.sleep(0.06)
         assert breaker.call(lambda: "recovered") == "recovered"
+
     def test_cancelled_task_is_not_counted_as_a_failure(self):
         breaker = backon.CircuitBreaker(failure_threshold=5)
 

@@ -1,6 +1,40 @@
 from __future__ import annotations
 
 import asyncio
+import functools
+import inspect
+import logging
+import operator
+import time as time_module
+from collections.abc import Callable, Iterable
+from typing import Any, cast
+
+from backon._common import (
+    _config_handlers,
+    _log_backoff,
+    _log_giveup,
+    _prepare_logger,
+    is_enabled,
+)
+from backon._conditions import (
+    RetryCondition,
+    retry_if_result,
+)
+from backon._jitter import full_jitter
+from backon._rate_limiter import RateLimiter
+from backon._retry import _retry_async_inner, _retry_sync_inner
+from backon._retry._helpers import _make_default_condition
+from backon._typing import (
+    P,
+    R,
+    _Handler,
+    _Jitterer,
+    _MaybeCallable,
+    _MaybeLogger,
+    _MaybeSequence,
+    _Predicate,
+    _WaitGenerator,
+)
 
 
 def _default_async_sleep(seconds):
@@ -14,43 +48,6 @@ def _default_async_sleep(seconds):
             return asyncio.sleep(seconds)
         return trio.sleep(seconds)
     return asyncio.sleep(seconds)
-import functools
-import inspect
-import logging
-import operator
-import time as time_module
-from collections.abc import Callable, Iterable
-from typing import Any, cast
-
-from backon._common import (
-    _config_handlers,
-    _log_backoff,
-    _log_giveup,
-    _maybe_call,
-    _prepare_logger,
-    is_enabled,
-)
-from backon._retry._helpers import _make_default_condition
-from backon._conditions import (
-    RetryCondition,
-    retry_if_exception_type,
-    retry_if_result,
-)
-from backon._jitter import full_jitter
-from backon._rate_limiter import RateLimiter
-from backon._retry import _retry_async_inner, _retry_sync_inner
-from backon._state import RetryState
-from backon._typing import (
-    P,
-    R,
-    _Handler,
-    _Jitterer,
-    _MaybeCallable,
-    _MaybeLogger,
-    _MaybeSequence,
-    _Predicate,
-    _WaitGenerator,
-)
 
 
 def _prepare_handlers(

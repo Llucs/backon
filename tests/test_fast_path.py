@@ -2,6 +2,7 @@ import pytest
 
 import backon
 from backon._retry._fast import _retry_fast_async, _retry_fast_sync
+from backon._state import RetryError
 from backon._wait_gen import wait_none
 
 
@@ -853,17 +854,17 @@ class TestFastPathMore:
             calls.append(1)
             raise backon.TryAgain
 
-        result = _retry_fast_sync(
-            target,
-            _OneShotWait(),
-            condition=lambda s: True,
-            stop=lambda s: False,
-            jitter=None,
-            max_time=None,
-            wait_gen_kwargs={},
-            sleep=lambda s: None,
-        )
-        assert result is None
+        with pytest.raises(RetryError):
+            _retry_fast_sync(
+                target,
+                _OneShotWait(),
+                condition=lambda s: True,
+                stop=lambda s: False,
+                jitter=None,
+                max_time=None,
+                wait_gen_kwargs={},
+                sleep=lambda s: None,
+            )
         assert len(calls) == 2
 
     def test_try_again_stop_fires_sync(self):
@@ -873,17 +874,17 @@ class TestFastPathMore:
             calls.append(1)
             raise backon.TryAgain
 
-        result = _retry_fast_sync(
-            target,
-            wait_none,
-            condition=lambda s: True,
-            stop=lambda s: s.tries >= 2,
-            jitter=None,
-            max_time=None,
-            wait_gen_kwargs={},
-            sleep=lambda s: None,
-        )
-        assert result is None
+        with pytest.raises(RetryError):
+            _retry_fast_sync(
+                target,
+                wait_none,
+                condition=lambda s: True,
+                stop=lambda s: s.tries >= 2,
+                jitter=None,
+                max_time=None,
+                wait_gen_kwargs={},
+                sleep=lambda s: None,
+            )
         assert len(calls) == 2
 
     def test_try_again_zero_wait_sync(self):
@@ -947,17 +948,17 @@ class TestFastPathMore:
             calls.append(1)
             raise backon.TryAgain
 
-        result = await _retry_fast_async(
-            target,
-            _OneShotWait(),
-            condition=lambda s: True,
-            stop=lambda s: False,
-            jitter=None,
-            max_time=None,
-            wait_gen_kwargs={},
-            sleep=_noop,
-        )
-        assert result is None
+        with pytest.raises(RetryError):
+            await _retry_fast_async(
+                target,
+                _OneShotWait(),
+                condition=lambda s: True,
+                stop=lambda s: False,
+                jitter=None,
+                max_time=None,
+                wait_gen_kwargs={},
+                sleep=_noop,
+            )
         assert len(calls) == 2
 
     async def test_try_again_stop_fires_async(self):
@@ -967,17 +968,17 @@ class TestFastPathMore:
             calls.append(1)
             raise backon.TryAgain
 
-        result = await _retry_fast_async(
-            target,
-            wait_none,
-            condition=lambda s: True,
-            stop=lambda s: s.tries >= 2,
-            jitter=None,
-            max_time=None,
-            wait_gen_kwargs={},
-            sleep=lambda s: None,
-        )
-        assert result is None
+        with pytest.raises(RetryError):
+            await _retry_fast_async(
+                target,
+                wait_none,
+                condition=lambda s: True,
+                stop=lambda s: s.tries >= 2,
+                jitter=None,
+                max_time=None,
+                wait_gen_kwargs={},
+                sleep=lambda s: None,
+            )
         assert len(calls) == 2
 
     async def test_condition_rejects_exc_and_raises_async(self):

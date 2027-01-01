@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import inspect
 from datetime import timedelta
 
 from backon._conditions import (
@@ -20,9 +21,15 @@ def _to_seconds(value: float | int | timedelta) -> float:
 def _make_default_stop(max_tries, max_time):
     stops = []
     if max_tries is not None:
-        stops.append(stop_after_attempt(max_tries))
+        if callable(max_tries):
+            stops.append(lambda state: state.tries >= max_tries())
+        else:
+            stops.append(stop_after_attempt(max_tries))
     if max_time is not None:
-        stops.append(stop_after_delay(_to_seconds(max_time)))
+        if callable(max_time):
+            stops.append(lambda state: state.elapsed >= _to_seconds(max_time()))
+        else:
+            stops.append(stop_after_delay(_to_seconds(max_time)))
     if not stops:
         return stop_never()
     return stop_any(*stops)
@@ -38,13 +45,22 @@ def _make_default_condition(exception, giveup, predicate):
 
             def wrapped(state):
                 if not retry_if_exception_type(exc_types)(state):
+                    if state.outcome is not None:
+                        state.outcome.not_retryable = True
                     return False
                 result = giveup(state.outcome.exception)
+                if inspect.isawaitable(result):
+                    if inspect.iscoroutine(result):
+                        result.close()
+                    raise TypeError(
+                        "giveup must be a synchronous predicate; an async giveup "
+                        "cannot be awaited inside the retry loop"
+                    )
                 if isinstance(result, bool):
                     return not result
                 if isinstance(result, (int, float)):
                     return float(result)
-                return True
+                return not bool(result)
 
             condition = wrapped
         return condition
@@ -54,6 +70,6 @@ def _make_default_condition(exception, giveup, predicate):
             return False
         if state.outcome.exception is not None:
             return False
-        return predicate(state.outcome.value)
+        return bool(predicate(state.outcome.value))
 
     return pred_condition

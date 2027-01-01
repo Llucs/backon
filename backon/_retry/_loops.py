@@ -16,9 +16,25 @@ from backon._state import (
     Attempt,
     AttemptTimeoutError,
     RetryCallState,
+    RetryError,
     RetryState,
     TryAgain,
 )
+
+
+def _try_again_exhausted(outcome, raise_on_giveup):
+    """TryAgain ran out of retries: honour raise_on_giveup like any other giveup."""
+    error = RetryError(outcome)
+    if raise_on_giveup:
+        raise error
+    # keep the failure visible in the outcome for callers that inspect it
+    outcome.exception = error
+    return None
+
+
+def _refresh_elapsed(state, call_state, start_time):
+    """Record how long the attempt just finished actually took."""
+    state.elapsed = _now() - start_time
 
 
 def _retry_loop_sync(
@@ -86,6 +102,7 @@ def _retry_loop_sync(
                 else:
                     ret = target()
             except TryAgain:
+                _refresh_elapsed(state, call_state, start_time)
                 outcome.exception = None
                 outcome.value = None
                 state.outcome = outcome
@@ -94,9 +111,9 @@ def _retry_loop_sync(
                 try:
                     seconds = _next_wait(wait, None, jitter, state.elapsed, max_time)
                 except StopIteration:
-                    break
+                    return _try_again_exhausted(outcome, raise_on_giveup)
                 if stop(state):
-                    break
+                    return _try_again_exhausted(outcome, raise_on_giveup)
                 details = state.to_details()
                 details["wait"] = seconds
                 _call_hdlrs(before_sleep, details)
@@ -106,6 +123,7 @@ def _retry_loop_sync(
                     sleep(seconds)
                 continue
             except Exception as exc:
+                _refresh_elapsed(state, call_state, start_time)
                 _exc = exc
                 outcome.exception = exc
                 outcome.value = None
@@ -127,10 +145,16 @@ def _retry_loop_sync(
                     exc,
                     None,
                 )
-                (action, seconds, details, use_retry_cb, suppress_context) = (
-                    outcome_data
-                )
+                (
+                    action,
+                    seconds,
+                    details,
+                    use_retry_cb,
+                    suppress_context,
+                    not_retryable,
+                ) = outcome_data
             else:
+                _refresh_elapsed(state, call_state, start_time)
                 outcome.value = ret
                 outcome.exception = None
                 state.outcome = outcome
@@ -149,9 +173,14 @@ def _retry_loop_sync(
                     None,
                     ret,
                 )
-                (action, seconds, details, use_retry_cb, suppress_context) = (
-                    outcome_data
-                )
+                (
+                    action,
+                    seconds,
+                    details,
+                    use_retry_cb,
+                    suppress_context,
+                    not_retryable,
+                ) = outcome_data
 
             if action == _RetryAction.SUCCESS:
                 _call_hdlrs(on_success, details)
@@ -164,6 +193,8 @@ def _retry_loop_sync(
                     sleep(seconds)
                 continue
             if _exc is not None:
+                if not_retryable:
+                    raise _exc
                 _call_hdlrs(on_giveup, details)
                 if use_retry_cb and retry_error_callback is not None:
                     return retry_error_callback(details)
@@ -223,7 +254,7 @@ async def _retry_loop_async(
 
         with _retry_context_manager(state.tries):
             await _call_hdlrs_async(on_attempt, state.to_details())
-            _call_hdlrs(before, state.to_details())
+            await _call_hdlrs_async(before, state.to_details())
 
             _exc = None
             try:
@@ -235,6 +266,7 @@ async def _retry_loop_async(
                 else:
                     ret = await target()
             except TryAgain:
+                _refresh_elapsed(state, call_state, start_time)
                 outcome.exception = None
                 outcome.value = None
                 state.outcome = outcome
@@ -243,9 +275,9 @@ async def _retry_loop_async(
                 try:
                     seconds = _next_wait(wait, None, jitter, state.elapsed, max_time)
                 except StopIteration:
-                    break
+                    return _try_again_exhausted(outcome, raise_on_giveup)
                 if stop(state):
-                    break
+                    return _try_again_exhausted(outcome, raise_on_giveup)
                 details = state.to_details()
                 details["wait"] = seconds
                 await _call_hdlrs_async(before_sleep, details)
@@ -255,6 +287,7 @@ async def _retry_loop_async(
                     await sleep(seconds)
                 continue
             except Exception as exc:
+                _refresh_elapsed(state, call_state, start_time)
                 _exc = exc
                 outcome.exception = exc
                 outcome.value = None
@@ -276,10 +309,16 @@ async def _retry_loop_async(
                     exc,
                     None,
                 )
-                (action, seconds, details, use_retry_cb, suppress_context) = (
-                    outcome_data
-                )
+                (
+                    action,
+                    seconds,
+                    details,
+                    use_retry_cb,
+                    suppress_context,
+                    not_retryable,
+                ) = outcome_data
             else:
+                _refresh_elapsed(state, call_state, start_time)
                 outcome.value = ret
                 outcome.exception = None
                 state.outcome = outcome
@@ -298,9 +337,14 @@ async def _retry_loop_async(
                     None,
                     ret,
                 )
-                (action, seconds, details, use_retry_cb, suppress_context) = (
-                    outcome_data
-                )
+                (
+                    action,
+                    seconds,
+                    details,
+                    use_retry_cb,
+                    suppress_context,
+                    not_retryable,
+                ) = outcome_data
 
             if action == _RetryAction.SUCCESS:
                 await _call_hdlrs_async(on_success, details)
@@ -313,6 +357,8 @@ async def _retry_loop_async(
                     await sleep(seconds)
                 continue
             if _exc is not None:
+                if not_retryable:
+                    raise _exc
                 await _call_hdlrs_async(on_giveup, details)
                 if use_retry_cb and retry_error_callback is not None:
                     return retry_error_callback(details)

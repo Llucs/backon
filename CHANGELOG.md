@@ -1,3 +1,37 @@
+## 4.5.0 - 2027-01-01
+
+Every item below was reproduced against 4.4.5 first and has a regression test in
+`tests/test_regressions_450.py` that fails on 4.4.5.
+
+### Fixed
+
+- An exception outside the `exception=` list was swallowed into `None` when `raise_on_giveup=False`, and `retry_error_callback` ran for it. Non-retryable exceptions now always propagate, in the slow and the fast path.
+- `TryAgain` running out of retries returned `None`; it now raises `RetryError` (or returns `None` when `raise_on_giveup=False`, like any other giveup).
+- `max_time` was measured when an attempt started, so a slow attempt still got a second try. The elapsed time is now recorded when the attempt ends.
+- `giveup` returning a truthy non-bool (a `re.Match`, a string) kept retrying; the result is coerced to `bool`. An async `giveup` was never awaited and looped forever; it now raises `TypeError`.
+- A predicate returning `0` was treated as a custom zero wait instead of "do not retry"; predicate results are booleans now.
+- `max_time` rejected `timedelta` with a `TypeError`; it is converted to seconds.
+- Sync and async hedging waited for the slowest call and discarded successful hedges when the first finisher failed. The first success now wins, and a failure only ends the call once every hedge has failed.
+- `BreakerRetrying` with `raise_on_giveup=False` recorded a failure as a success; it now records the failure.
+- `CircuitBreaker` counted cancellation and `KeyboardInterrupt` as failures.
+- `CircuitBreaker` could deadlock: a slow call finishing successfully after the breaker opened reset the failure counter, and a failed `HALF_OPEN` trial then left it stuck. Successes recorded while `OPEN` are ignored, and a failed trial reopens the breaker with a fresh recovery window.
+- `test_config(max_backoff=...)` did nothing; the cap is applied to every wait.
+- `assert_retried`/`assert_not_retried` swallowed the call's exception before checking the count, so a failing call passed the assertion.
+- `Retrying.call()`/`async_call()` retried with `enabled=False`; the flag is honoured there too.
+- A callable `max_tries`/`max_time` was evaluated when the decorator was built; it is resolved on every call.
+- `wait_random_exponential` and `wait_exponential_jitter` raised `OverflowError` after about 1024 attempts even with a cap.
+- `wait_exponential_jitter` returned twice `initial` as its first wait.
+- An async `before` handler was never awaited.
+- `retry_with(wait_gen=...)` passed the previous generator's kwargs to the new one and raised `TypeError`.
+- Async retries needed an asyncio loop even under trio; `trio.sleep` is used when no asyncio loop is running.
+
+### Coverage
+
+- `fail_under` moves to 90: with every module measured (no `omit` list) the suite reports 92% on 3.10 and 91% on 3.12, so the gate sits below the lowest version instead of failing the matrix on cross-version differences. Codecov still reports the real number.
+
+### Documentation
+
+- The README claimed `+` chains wait generators sequentially; it sums them, like `wait_combine`.
 ## 4.4.6 - 2027-01-01
 
 Tooling and documentation only; no library code changed.

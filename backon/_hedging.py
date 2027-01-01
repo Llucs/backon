@@ -4,6 +4,7 @@ import asyncio
 import functools
 import inspect
 import operator
+import time
 from collections.abc import Awaitable, Callable, Iterable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor
 from concurrent.futures import wait as futures_wait
@@ -104,15 +105,16 @@ def _hedge_sync(
     predicate: _Predicate[Any] = operator.not_,
     **wait_gen_kwargs: Any,
 ) -> T:
-    on_hedge_list = []
+    on_hedge_list: list[Any] = []
     if on_hedge is not None:
         on_hedge_list = list(on_hedge) if hasattr(on_hedge, "__iter__") else [on_hedge]
 
     condition = _make_default_condition(exception, None, predicate)
 
     first_exc = None
-    with ThreadPoolExecutor(max_workers=max_hedge) as executor:
-        futures = set()
+    futures: set = set()
+    executor = ThreadPoolExecutor(max_workers=max_hedge)
+    try:
         for _i in range(max_hedge):
             fut = executor.submit(
                 _retry_sync_inner,
@@ -139,25 +141,33 @@ def _hedge_sync(
         for handler in on_hedge_list:
             handler({"max_hedge": max_hedge, "target": target, "hedge_count": _i + 1})  # type: ignore[typeddict-item, typeddict-unknown-key]
 
-        done, not_done = futures_wait(
-            futures,
-            timeout=timeout,
-            return_when=FIRST_COMPLETED,
-        )
-
-        for fut in not_done:
+        deadline = None if timeout is None else time.monotonic() + timeout
+        pending = set(futures)
+        while pending:
+            remaining = (
+                None if deadline is None else max(0.0, deadline - time.monotonic())
+            )
+            done, pending = futures_wait(
+                pending,
+                timeout=remaining,
+                return_when=FIRST_COMPLETED,
+            )
+            if not done:
+                break
+            for fut in done:
+                exc = fut.exception()
+                if exc is None:
+                    return cast(T, fut.result())
+                if first_exc is None:
+                    first_exc = exc
+    finally:
+        for fut in futures:
             fut.cancel()
+        executor.shutdown(wait=False, cancel_futures=True)
 
-        for fut in done:
-            exc = fut.exception()
-            if exc is None:
-                return cast(T, fut.result())
-            if first_exc is None:
-                first_exc = exc
-
-        if first_exc is not None:
-            raise first_exc
-        raise HedgeError("all hedged requests failed")
+    if first_exc is not None:
+        raise first_exc
+    raise HedgeError("all hedged requests failed")
 
 
 async def _hedge_async(
@@ -176,7 +186,7 @@ async def _hedge_async(
     predicate: _Predicate[Any] = operator.not_,
     **wait_gen_kwargs: Any,
 ) -> T:
-    on_hedge_list = []
+    on_hedge_list: list[Any] = []
     if on_hedge is not None:
         on_hedge_list = list(on_hedge) if hasattr(on_hedge, "__iter__") else [on_hedge]
 
@@ -208,22 +218,30 @@ async def _hedge_async(
     for handler in on_hedge_list:
         handler({"max_hedge": max_hedge, "target": target, "hedge_count": len(tasks)})  # type: ignore[typeddict-item, typeddict-unknown-key]
 
-    done, pending = await asyncio.wait(
-        tasks,
-        timeout=timeout,
-        return_when=asyncio.FIRST_COMPLETED,
-    )
-
-    for task in pending:
-        task.cancel()
-
     first_exc = None
-    for task in done:
-        exc = task.exception()
-        if exc is None:
-            return cast(T, task.result())
-        if first_exc is None:
-            first_exc = exc
+    pending = set(tasks)
+    deadline = None if timeout is None else time.monotonic() + timeout
+    try:
+        while pending:
+            remaining = (
+                None if deadline is None else max(0.0, deadline - time.monotonic())
+            )
+            done, pending = await asyncio.wait(
+                pending,
+                timeout=remaining,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if not done:
+                break
+            for task in done:
+                exc = task.exception()
+                if exc is None:
+                    return cast(T, task.result())
+                if first_exc is None:
+                    first_exc = exc
+    finally:
+        for task in pending:
+            task.cancel()
 
     if first_exc is not None:
         raise first_exc

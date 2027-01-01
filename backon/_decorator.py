@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import functools
 import inspect
 import logging
@@ -11,21 +10,20 @@ from typing import Any, cast
 
 from backon._common import (
     _config_handlers,
+    _default_async_sleep,
     _log_backoff,
     _log_giveup,
-    _maybe_call,
     _prepare_logger,
     is_enabled,
 )
 from backon._conditions import (
     RetryCondition,
-    retry_if_exception_type,
     retry_if_result,
 )
 from backon._jitter import full_jitter
 from backon._rate_limiter import RateLimiter
 from backon._retry import _retry_async_inner, _retry_sync_inner
-from backon._state import RetryState
+from backon._retry._helpers import _make_default_condition
 from backon._typing import (
     P,
     R,
@@ -101,8 +99,8 @@ def _build_retry_kw(
 ) -> dict[str, Any]:
     return {
         "condition": condition,
-        "max_tries": _maybe_call(max_tries),
-        "max_time": _maybe_call(max_time),
+        "max_tries": max_tries,
+        "max_time": max_time,
         "jitter": jitter,
         "on_success": on_success,
         "on_backoff": on_backoff,
@@ -206,7 +204,7 @@ def _make_retry_with(
         _wg = kw.pop("wait_gen", wait_gen)
         _extra = kw.pop(extra_name, extra_value)
 
-        _wk = dict(wait_gen_kwargs or {})
+        _wk = dict(wait_gen_kwargs or {}) if _wg is wait_gen else {}
         for k in list(kw):
             if k not in known:
                 _wk[k] = kw.pop(k)
@@ -336,7 +334,7 @@ def on_predicate(
         )
 
         if inspect.isasyncgenfunction(target):
-            _sleep = sleep or asyncio.sleep
+            _sleep = sleep or _default_async_sleep
 
             async def _collect_async_gen(agen):
                 result = []
@@ -390,7 +388,7 @@ def on_predicate(
             return cast(Callable[P, R], wrapper)
 
         if inspect.iscoroutinefunction(target):
-            _sleep = sleep or asyncio.sleep
+            _sleep = sleep or _default_async_sleep
 
             @functools.wraps(target)
             async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
@@ -514,23 +512,9 @@ def on_exception(
             giveup_log_level,
         )
 
-        exc_types: tuple[type[Exception], ...]
-        exc_types = (exception,) if isinstance(exception, type) else tuple(exception)
-
-        condition: RetryCondition = retry_if_exception_type(exc_types)
-        if giveup is not None:
-
-            def _condition(state: RetryState) -> bool | float:
-                if not retry_if_exception_type(exc_types)(state):
-                    return False
-                result = giveup(state.outcome.exception)  # type: ignore[union-attr,arg-type]
-                if isinstance(result, bool):
-                    return not result
-                if isinstance(result, (int, float)):
-                    return float(result)
-                return True
-
-            condition = cast(RetryCondition, _condition)
+        condition: RetryCondition = _make_default_condition(
+            exception, giveup, predicate=None
+        )
 
         _kw = _build_retry_kw(
             condition,
@@ -578,7 +562,7 @@ def on_exception(
         )
 
         if inspect.isasyncgenfunction(target):
-            _sleep = sleep or asyncio.sleep
+            _sleep = sleep or _default_async_sleep
 
             async def _collect_async_gen(agen):
                 result = []
@@ -632,7 +616,7 @@ def on_exception(
             return cast(Callable[P, R], wrapper)
 
         if inspect.iscoroutinefunction(target):
-            _sleep = sleep or asyncio.sleep
+            _sleep = sleep or _default_async_sleep
 
             @functools.wraps(target)
             async def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:

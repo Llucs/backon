@@ -38,6 +38,7 @@ class Attempt:
     value: Any = None
     wait: float = 0.0
     elapsed: float = 0.0
+    not_retryable: bool = False
 
 
 @dataclass

@@ -334,13 +334,13 @@ All wait generators are callables that produce a sequence of wait times. Pass ex
 | `wait_random_exponential` | `(multiplier=1, max_value=None, exp_base=2, min_value=0)` | Randomized exponential (uniform random between 0 and the exponential value) |
 | `wait_incrementing` | `(start=1, increment=1, max_value=None)` | Linear increment: `start + n * increment` |
 | `wait_chain` | `(*generators)` | Sequentially play through multiple generators |
-| `wait_combine` | `(*generators)` | Sum all generator wait values per step (unlike `+` which chains sequentially) |
+| `wait_combine` | `(*generators)` | Sum all generator wait values per step (same as `+`) |
 | `wait_exception` | `(value=Callable)` | Dynamic wait based on the caught exception |
 | `wait_random` | `(min=0, max=1)` | Uniform random wait between min and max |
 | `wait_exponential_jitter` | `(initial=1, max=60, exp_base=2, jitter=1)` | Exponential backoff with added random jitter |
 | `wait_none` | `()` | Always returns 0 (no wait) |
 
-**Composition:** Combine wait generators with `+` (sequential chain) or `wait_combine` (sum per step):
+**Composition:** Combine wait generators with `+` (sums the waits of every generator, per step) or `wait_combine` (the same thing, spelled out):
 
 ```python
 # Sequential: wait_chain(expo, constant)

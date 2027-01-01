@@ -85,7 +85,12 @@ class _Expo(_Wait):
         self._n = 0
 
     def next(self, send_value=None) -> float:
-        a = self._factor * self._base**self._n
+        try:
+            a = self._factor * self._base**self._n
+        except OverflowError:
+            if self._max_value is None:
+                raise
+            a = float(self._max_value)
         if self._max_value is None or a < self._max_value:
             self._n += 1
             return a
@@ -190,7 +195,10 @@ class _WaitRandomExponential(_Wait):
         self._n = 0
 
     def next(self, send_value=None) -> float:
-        a = self._multiplier * self._exp_base**self._n
+        try:
+            a = self._multiplier * self._exp_base**self._n
+        except OverflowError:
+            a = float(self._max_value) if self._max_value is not None else float("inf")
         if self._max_value is not None and a > self._max_value:
             a = self._max_value
         if a < self._min_value:
@@ -289,10 +297,13 @@ class _WaitExponentialJitter(_Wait):
         self._max = max
         self._exp_base = exp_base
         self._jitter = jitter
-        self._n = 1
+        self._n = 0
 
     def next(self, send_value=None) -> float:
-        delay = min(self._initial * self._exp_base**self._n, self._max)
+        try:
+            delay = min(self._initial * self._exp_base**self._n, self._max)
+        except OverflowError:
+            delay = self._max
         delay += random.uniform(0, self._jitter)
         self._n += 1
         return delay

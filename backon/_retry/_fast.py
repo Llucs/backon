@@ -15,14 +15,26 @@ from backon._common import (
 from backon._context import _retry_context_manager
 from backon._retry._helpers import _make_default_stop
 from backon._retry._loops import _retry_loop_async, _retry_loop_sync
-from backon._state import TryAgain
+from backon._state import RetryError, TryAgain
+
+
+def _try_again_exhausted(outcome, raise_on_giveup):
+    """TryAgain ran out of retries: honour raise_on_giveup like any other giveup."""
+    error = RetryError(outcome)
+    if raise_on_giveup:
+        raise error
+    # keep the failure visible in the outcome for callers that inspect it
+    outcome.exception = error
+    return None
 
 
 class _FastOutcome:
-    __slots__ = ("exception", "value")
+    __slots__ = ("exception", "not_retryable", "tries", "value")
 
     def __init__(self):
         self.exception = None
+        self.not_retryable = False
+        self.tries = 0
         self.value = None
 
 
@@ -93,26 +105,30 @@ def _retry_fast_sync(
 
     while True:
         state.tries += 1
+        state.outcome.tries = state.tries
         state.elapsed = _now() - start_time
 
         exc = None
         try:
             with _retry_context_manager(state.tries):
                 ret = target()
+            state.elapsed = _now() - start_time
         except TryAgain:
+            state.elapsed = _now() - start_time
             state.outcome.exception = None
             state.outcome.value = None
             try:
                 seconds = _next_wait(wait, None, jitter, state.elapsed, max_time)
             except StopIteration:
-                break
+                return _try_again_exhausted(state.outcome, raise_on_giveup)
             if stop(state):
-                break
+                return _try_again_exhausted(state.outcome, raise_on_giveup)
             if seconds > 0:
                 _check_hot_loop()
                 sleep(seconds)
             continue
         except Exception as e:
+            state.elapsed = _now() - start_time
             exc = e
             state.outcome.exception = e
             state.outcome.value = None
@@ -125,7 +141,7 @@ def _retry_fast_sync(
             if _is_custom_wait(result):
                 seconds = float(result)
             elif not result:
-                if raise_on_giveup:
+                if state.outcome.not_retryable or raise_on_giveup:
                     raise exc
                 return None
             else:
@@ -184,6 +200,7 @@ async def _retry_fast_async(
 
     while True:
         state.tries += 1
+        state.outcome.tries = state.tries
         state.elapsed = _now() - start_time
 
         exc = None
@@ -191,19 +208,21 @@ async def _retry_fast_async(
             with _retry_context_manager(state.tries):
                 ret = await target()
         except TryAgain:
+            state.elapsed = _now() - start_time
             state.outcome.exception = None
             state.outcome.value = None
             try:
                 seconds = _next_wait(wait, None, jitter, state.elapsed, max_time)
             except StopIteration:
-                break
+                return _try_again_exhausted(state.outcome, raise_on_giveup)
             if stop(state):
-                break
+                return _try_again_exhausted(state.outcome, raise_on_giveup)
             if seconds > 0:
                 _check_hot_loop()
                 await sleep(seconds)
             continue
         except Exception as e:
+            state.elapsed = _now() - start_time
             exc = e
             state.outcome.exception = e
             state.outcome.value = None
@@ -216,7 +235,7 @@ async def _retry_fast_async(
             if _is_custom_wait(result):
                 seconds = float(result)
             elif not result:
-                if raise_on_giveup:
+                if state.outcome.not_retryable or raise_on_giveup:
                     raise exc
                 return None
             else:

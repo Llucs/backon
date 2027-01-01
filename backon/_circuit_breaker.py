@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import operator
 import threading
@@ -23,6 +24,13 @@ from backon._typing import (
 from backon._wait_gen import expo
 
 R = TypeVar("R")
+
+
+def _gave_up(retrying: Any) -> bool:
+    """True when the last call ended on an exception instead of a real result."""
+    state = getattr(retrying, "_state", None)
+    outcome = getattr(state, "outcome", None)
+    return outcome is not None and outcome.exception is not None
 
 
 class CircuitBreakerState(Enum):
@@ -77,19 +85,37 @@ class CircuitBreaker:
         with self._lock:
             return self._consecutive_successes
 
+    def _release_half_open_slot(self) -> None:
+        """Give back a HALF_OPEN trial slot when the trial was cancelled."""
+        with self._lock:
+            if (
+                self._state == CircuitBreakerState.HALF_OPEN
+                and self._half_open_calls > 0
+            ):
+                self._half_open_calls -= 1
+
     def record_success(self) -> None:
         with self._lock:
+            if self._state == CircuitBreakerState.OPEN:
+                # A call that started before the breaker opened; it says nothing
+                # about the current health of the target.
+                return
             self._failure_count = 0
             self._consecutive_successes += 1
             if self._state == CircuitBreakerState.HALF_OPEN:
                 self._state = CircuitBreakerState.CLOSED
+                self._half_open_calls = 0
 
     def record_failure(self) -> None:
         with self._lock:
             self._failure_count += 1
             self._consecutive_successes = 0
             self._last_failure_time = time.monotonic()
-            if self._failure_count >= self._failure_threshold:
+            if self._state == CircuitBreakerState.HALF_OPEN:
+                # the trial call failed: back to OPEN with a fresh recovery window
+                self._state = CircuitBreakerState.OPEN
+                self._half_open_calls = 0
+            elif self._failure_count >= self._failure_threshold:
                 self._state = CircuitBreakerState.OPEN
 
     def call(self, fn: Callable[..., R], *args: Any, **kwargs: Any) -> R:
@@ -103,7 +129,7 @@ class CircuitBreaker:
                 self._half_open_calls += 1
         try:
             result = fn(*args, **kwargs)
-        except BaseException:
+        except Exception:
             self.record_failure()
             raise
         self.record_success()
@@ -122,7 +148,10 @@ class CircuitBreaker:
                 self._half_open_calls += 1
         try:
             result = await fn(*args, **kwargs)
-        except BaseException:
+        except asyncio.CancelledError:
+            self._release_half_open_slot()
+            raise
+        except Exception:
             self.record_failure()
             raise
         self.record_success()
@@ -215,9 +244,12 @@ class BreakerRetrying:
                 self._breaker._half_open_calls += 1
         try:
             result = self._retrying.call(target, *args, **kwargs)
-        except BaseException:
+        except Exception:
             self._breaker.record_failure()
             raise
+        if _gave_up(self._retrying):
+            self._breaker.record_failure()
+            return cast(R, result)
         self._breaker.record_success()
         return cast(R, result)
 
@@ -234,8 +266,14 @@ class BreakerRetrying:
                 self._breaker._half_open_calls += 1
         try:
             result = await self._retrying.async_call(target, *args, **kwargs)
-        except BaseException:
+        except asyncio.CancelledError:
+            self._breaker._release_half_open_slot()
+            raise
+        except Exception:
             self._breaker.record_failure()
             raise
+        if _gave_up(self._retrying):
+            self._breaker.record_failure()
+            return cast(R, result)
         self._breaker.record_success()
         return cast(R, result)

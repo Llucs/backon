@@ -140,7 +140,7 @@ class retry_if_result(RetryCondition):
             return False
         if state.outcome.exception is not None:
             return False
-        return self.predicate(state.outcome.value)
+        return bool(self.predicate(state.outcome.value))
 
 
 class retry_if_not_result(RetryCondition):
@@ -237,9 +237,11 @@ class retry_if_exception_cause_type(RetryCondition):
         exc = state.outcome.exception
         if exc is None:
             return False
+        seen: set[int] = set()
         cause = exc.__cause__ or exc.__context__
-        while cause is not None:
+        while cause is not None and id(cause) not in seen:
             if isinstance(cause, self.exc_types):
                 return True
+            seen.add(id(cause))
             cause = cause.__cause__ or cause.__context__
         return False

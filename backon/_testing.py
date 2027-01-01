@@ -14,6 +14,7 @@ from backon._common import (
 from backon._common import (
     enable as _global_enable,
 )
+from backon._context import get_attempt_number as _get_attempt_number
 
 
 @contextlib.contextmanager
@@ -109,10 +110,12 @@ def assert_retried(fn: Callable[[], Any], expected_tries: int) -> None:
 
 def assert_not_retried(fn: Callable[[], Any]) -> None:
     call_count = 0
+    attempts: list[int | None] = []
 
     def spy() -> Any:
         nonlocal call_count
         call_count += 1
+        attempts.append(_get_attempt_number())
         return fn()
 
     from backon._decorator import on_exception
@@ -129,5 +132,8 @@ def assert_not_retried(fn: Callable[[], Any]) -> None:
     )(spy)
     decorated()
 
-    if call_count != 1:
-        raise RetryAssertionError(f"Expected 1 try, got {call_count}")
+    retried_internally = any(number is not None and number > 1 for number in attempts)
+    if call_count != 1 or retried_internally:
+        raise RetryAssertionError(
+            f"Expected 1 try, got {call_count} call(s) reaching attempts {attempts}"
+        )

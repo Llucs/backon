@@ -22,10 +22,9 @@ def _call_hdlrs(hdlrs, details):
 async def _call_hdlrs_async(handlers, details):
     if handlers:
         for handler in handlers:
-            if inspect.iscoroutinefunction(handler):
-                await handler(details)
-            else:
-                handler(details)
+            result = handler(details)
+            if inspect.isawaitable(result):
+                await result
 
 
 def _decide_outcome(
@@ -46,42 +45,43 @@ def _decide_outcome(
 
         if isinstance(exc, AttemptTimeoutError):
             if stop(state):
-                return (_RetryAction.GIVEUP, None, details, True, True)
+                return (_RetryAction.GIVEUP, None, details, True, True, False)
             try:
                 seconds = _next_wait(wait, exc, jitter, state.elapsed, max_time)
             except StopIteration:
-                return (_RetryAction.GIVEUP, None, details, False, True)
+                return (_RetryAction.GIVEUP, None, details, False, True, False)
             state.outcome.wait = seconds
             if stop(state):
-                return (_RetryAction.GIVEUP, None, details, True, True)
+                return (_RetryAction.GIVEUP, None, details, True, True, False)
             call_state.upcoming_sleep = seconds
             details["wait"] = seconds
             call_state.idle_for = call_state.idle_for + seconds
-            return (_RetryAction.RETRY, seconds, details, True, False)
+            return (_RetryAction.RETRY, seconds, details, True, False, False)
 
         _condition_result = condition(state)
         if _is_custom_wait(_condition_result):
             seconds = float(_condition_result)
             state.outcome.wait = seconds
             if stop(state):
-                return (_RetryAction.GIVEUP, None, details, True, True)
+                return (_RetryAction.GIVEUP, None, details, True, True, False)
             call_state.upcoming_sleep = seconds
             details["wait"] = seconds
             call_state.idle_for = call_state.idle_for + seconds
-            return (_RetryAction.RETRY, seconds, details, True, False)
+            return (_RetryAction.RETRY, seconds, details, True, False, False)
         if _condition_result:
             try:
                 seconds = _next_wait(wait, exc, jitter, state.elapsed, max_time)
             except StopIteration:
-                return (_RetryAction.GIVEUP, None, details, False, True)
+                return (_RetryAction.GIVEUP, None, details, False, True, False)
             state.outcome.wait = seconds
             if stop(state):
-                return (_RetryAction.GIVEUP, None, details, True, True)
+                return (_RetryAction.GIVEUP, None, details, True, True, False)
             call_state.upcoming_sleep = seconds
             details["wait"] = seconds
             call_state.idle_for = call_state.idle_for + seconds
-            return (_RetryAction.RETRY, seconds, details, True, False)
-        return (_RetryAction.GIVEUP, None, details, True, False)
+            return (_RetryAction.RETRY, seconds, details, True, False, False)
+        not_retryable = bool(getattr(state.outcome, "not_retryable", False))
+        return (_RetryAction.GIVEUP, None, details, True, False, not_retryable)
 
     if ret is not None:
         details["value"] = ret
@@ -91,21 +91,21 @@ def _decide_outcome(
         seconds = float(_condition_result)
         state.outcome.wait = seconds
         if stop(state):
-            return (_RetryAction.GIVEUP, None, details, True, False)
+            return (_RetryAction.GIVEUP, None, details, True, False, False)
         call_state.upcoming_sleep = seconds
         details["wait"] = seconds
         call_state.idle_for = call_state.idle_for + seconds
-        return (_RetryAction.RETRY, seconds, details, True, False)
+        return (_RetryAction.RETRY, seconds, details, True, False, False)
     if _condition_result:
         try:
             seconds = _next_wait(wait, ret, jitter, state.elapsed, max_time)
         except StopIteration:
-            return (_RetryAction.GIVEUP, None, details, True, False)
+            return (_RetryAction.GIVEUP, None, details, True, False, False)
         state.outcome.wait = seconds
         if stop(state):
-            return (_RetryAction.GIVEUP, None, details, True, False)
+            return (_RetryAction.GIVEUP, None, details, True, False, False)
         call_state.upcoming_sleep = seconds
         details["wait"] = seconds
         call_state.idle_for = call_state.idle_for + seconds
-        return (_RetryAction.RETRY, seconds, details, True, False)
-    return (_RetryAction.SUCCESS, None, details, True, False)
+        return (_RetryAction.RETRY, seconds, details, True, False, False)
+    return (_RetryAction.SUCCESS, None, details, True, False, False)

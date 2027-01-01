@@ -23,7 +23,8 @@ Bugs found by exercising the public API on 4.5.2.
 
 ## 4.5.2 - 2027-01-01
 
-Tests and coverage only; the library behaviour is unchanged.
+Mostly coverage work, plus the two trio fixes listed below. No new API, but the
+two fixes do change what happens in the cases they cover.
 
 ### Coverage
 

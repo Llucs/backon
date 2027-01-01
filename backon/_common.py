@@ -7,6 +7,22 @@ import time as time_module
 from datetime import timedelta
 from typing import Any
 
+
+def _default_async_sleep(seconds):
+    """asyncio.sleep when a loop is running, trio.sleep otherwise."""
+    import asyncio
+
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        try:
+            import trio
+        except ImportError:
+            return asyncio.sleep(seconds)
+        return trio.sleep(seconds)
+    return asyncio.sleep(seconds)
+
+
 _logger = logging.getLogger("backon")
 _logger.addHandler(logging.NullHandler())
 

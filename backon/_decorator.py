@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import functools
 import inspect
 import logging
@@ -11,6 +10,7 @@ from typing import Any, cast
 
 from backon._common import (
     _config_handlers,
+    _default_async_sleep,
     _log_backoff,
     _log_giveup,
     _prepare_logger,
@@ -35,19 +35,6 @@ from backon._typing import (
     _Predicate,
     _WaitGenerator,
 )
-
-
-def _default_async_sleep(seconds):
-    """asyncio.sleep when a loop is running, trio.sleep otherwise."""
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        try:
-            import trio
-        except ImportError:
-            return asyncio.sleep(seconds)
-        return trio.sleep(seconds)
-    return asyncio.sleep(seconds)
 
 
 def _prepare_handlers(

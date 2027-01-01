@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import operator
 import threading
@@ -84,6 +85,15 @@ class CircuitBreaker:
         with self._lock:
             return self._consecutive_successes
 
+    def _release_half_open_slot(self) -> None:
+        """Give back a HALF_OPEN trial slot when the trial was cancelled."""
+        with self._lock:
+            if (
+                self._state == CircuitBreakerState.HALF_OPEN
+                and self._half_open_calls > 0
+            ):
+                self._half_open_calls -= 1
+
     def record_success(self) -> None:
         with self._lock:
             if self._state == CircuitBreakerState.OPEN:
@@ -138,6 +148,9 @@ class CircuitBreaker:
                 self._half_open_calls += 1
         try:
             result = await fn(*args, **kwargs)
+        except asyncio.CancelledError:
+            self._release_half_open_slot()
+            raise
         except Exception:
             self.record_failure()
             raise
@@ -253,6 +266,9 @@ class BreakerRetrying:
                 self._breaker._half_open_calls += 1
         try:
             result = await self._retrying.async_call(target, *args, **kwargs)
+        except asyncio.CancelledError:
+            self._breaker._release_half_open_slot()
+            raise
         except Exception:
             self._breaker.record_failure()
             raise

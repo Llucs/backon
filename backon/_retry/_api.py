@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import inspect
 import logging
 import operator
@@ -11,6 +10,7 @@ from typing import Any
 from backon._common import (
     _apply_test_overrides,
     _config_handlers,
+    _default_async_sleep,
     _log_backoff,
     _log_giveup,
     _prepare_logger,
@@ -187,7 +187,7 @@ async def _retry_async(
     if stop is None:
         stop = _make_default_stop(max_tries, max_time)
 
-    _sleep = sleep or asyncio.sleep
+    _sleep = sleep or _default_async_sleep
 
     return await _retry_fast_async_inner(
         target,

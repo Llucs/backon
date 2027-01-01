@@ -243,6 +243,8 @@ class Retrying:
             )
 
         if not self._enabled:
+            self._state = None
+            self._call_state = None
             return target(*args, **kwargs)
 
         def wrapped():
@@ -289,6 +291,8 @@ class Retrying:
         self, target: Callable[..., Any], *args: Any, **kwargs: Any
     ) -> Any:
         if not self._enabled:
+            self._state = None
+            self._call_state = None
             return await target(*args, **kwargs)
 
         async def wrapped():

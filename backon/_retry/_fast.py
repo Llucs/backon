@@ -20,8 +20,11 @@ from backon._state import RetryError, TryAgain
 
 def _try_again_exhausted(outcome, raise_on_giveup):
     """TryAgain ran out of retries: honour raise_on_giveup like any other giveup."""
+    error = RetryError(outcome)
     if raise_on_giveup:
-        raise RetryError(outcome)
+        raise error
+    # keep the failure visible in the outcome for callers that inspect it
+    outcome.exception = error
     return None
 
 
@@ -111,6 +114,7 @@ def _retry_fast_sync(
                 ret = target()
             state.elapsed = _now() - start_time
         except TryAgain:
+            state.elapsed = _now() - start_time
             state.outcome.exception = None
             state.outcome.value = None
             try:
@@ -204,6 +208,7 @@ async def _retry_fast_async(
             with _retry_context_manager(state.tries):
                 ret = await target()
         except TryAgain:
+            state.elapsed = _now() - start_time
             state.outcome.exception = None
             state.outcome.value = None
             try:

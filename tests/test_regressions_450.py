@@ -697,3 +697,75 @@ class TestTestingHelpersMore:
 
         with pytest.raises(backon.RetryAssertionError):
             backon.assert_retried(f, 2)
+
+
+class TestBotFindings:
+    """Cases raised in review on #93."""
+
+    def test_cancelled_half_open_trial_releases_its_slot(self):
+        breaker = backon.CircuitBreaker(
+            failure_threshold=1, recovery_timeout=0.01, half_open_max_calls=1
+        )
+
+        def boom():
+            raise ValueError("x")
+
+        with pytest.raises(ValueError):
+            breaker.call(boom)
+        time.sleep(0.02)
+        assert breaker.state is CircuitBreakerState.HALF_OPEN
+
+        async def slow():
+            await asyncio.sleep(5)
+
+        async def main():
+            task = asyncio.create_task(breaker.async_call(slow))
+            await asyncio.sleep(0.01)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+            # the trial slot must be free again
+            assert (
+                await breaker.async_call(lambda: asyncio.sleep(0, result="ok")) == "ok"
+            )
+
+        asyncio.run(main())
+
+    def test_try_again_exhaustion_counts_as_a_breaker_failure(self):
+        breaker = backon.CircuitBreaker(failure_threshold=3)
+        retrying = backon.BreakerRetrying(
+            backon.constant,
+            breaker=breaker,
+            max_tries=2,
+            raise_on_giveup=False,
+            jitter=None,
+            sleep=noop,
+        )
+
+        def always_try_again():
+            raise backon.TryAgain
+
+        assert retrying.call(always_try_again) is None
+        assert breaker.failure_count == 1
+
+    def test_functional_retry_waits_under_trio(self):
+        trio = pytest.importorskip("trio")
+        calls = []
+
+        async def main():
+            async def f():
+                calls.append(1)
+                raise ValueError("x")
+
+            with pytest.raises(ValueError):
+                await backon.retry(
+                    f,
+                    backon.constant,
+                    exception=ValueError,
+                    max_tries=3,
+                    interval=0.001,
+                    jitter=None,
+                )
+
+        trio.run(main)
+        assert len(calls) == 3

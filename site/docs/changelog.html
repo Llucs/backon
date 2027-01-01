@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Changelog — backon</title>
-<meta name="description" content="Release history and changelog for backon, from version 3.0.0 through 4.5.2.">
+<meta name="description" content="Release history and changelog for backon, from version 3.0.0 through 4.5.3.">
 <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../css/style.css">
 </head>
@@ -46,13 +46,33 @@
     </div>
 
     <div class="alert alert-info" style="margin-bottom: 32px;">
-      <strong>Latest version:</strong> 4.5.2 (2027-01-01) &middot;
+      <strong>Latest version:</strong> 4.5.3 (2027-01-01) &middot;
       <a href="https://pypi.org/project/backon/" target="_blank">View on PyPI</a>
     </div>
 
     <div class="api-card">
       <details open>
-        <summary><strong>4.5.2</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2027-01-01</span> <span class="tag tag-new" style="margin-left: 8px;">LATEST</span></summary>
+        <summary><strong>4.5.3</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2027-01-01</span> <span class="tag tag-new" style="margin-left: 8px;">LATEST</span></summary>
+        <div class="body">
+          <p><strong>Fix:</strong> <code>hedge()</code> without <code>max_tries</code> left the losing hedges retrying after the winner returned, so the process never exited. A loser stops at its next decision point, its sleep is interrupted, and it never starts another call.</p>
+          <p><strong>Fix:</strong> a <code>BaseException</code> (<code>KeyboardInterrupt</code>, <code>SystemExit</code>) during a <code>HALF_OPEN</code> trial did not give the slot back, leaving the breaker shut for every later caller. Only a call that reserved a slot releases it.</p>
+          <p><strong>Fix:</strong> running out of retries on <code>TryAgain</code> raised <code>RetryError</code> without calling <code>on_giveup</code> or <code>retry_error_callback</code>; it reports a giveup now, sync and async.</p>
+          <p><strong>Fix:</strong> iterating a <code>Retrying</code> whose wait values run out ended the loop silently and swallowed the failure; the failure is raised.</p>
+          <p><strong>Fix:</strong> reusing one decorator on several functions duplicated every log record, because each decoration added its handlers to the shared closure.</p>
+          <p><strong>Fix:</strong> <code>details["target"]</code> was the internal wrapper, so it reported a lambda instead of the decorated function.</p>
+          <p><strong>Fix:</strong> <code>RateLimiter</code> waited out a refused attempt and then ran it anyway; it waits until the limiter grants the slot.</p>
+          <p><strong>Fix:</strong> on Python 3.11+ a target raising its own <code>TimeoutError</code> was reported as <code>AttemptTimeoutError</code>.</p>
+          <p><strong>Fix:</strong> async hedging only worked under asyncio; <code>@on_hedge</code> on an async function now runs under trio too.</p>
+          <p><strong>Fix:</strong> uncapped <code>expo</code>, <code>wait_random_exponential</code> and <code>fibo</code> raised <code>OverflowError</code> once the wait left the float range; they saturate at the largest representable wait.</p>
+          <p><strong>Fix:</strong> an async handler passed to a synchronous retry was silently dropped; it raises a clear <code>TypeError</code>.</p>
+          <p><strong>Known issue:</strong> generator targets are buffered, so the generator is consumed before the first item reaches the caller. Streaming would duplicate items on a retry after the first delivery (#62).</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details open>
+        <summary><strong>4.5.2</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2027-01-01</span></summary>
         <div class="body">
           <p><strong>Coverage:</strong> the modules that used to be excluded from measurement are measured and tested for real. Total coverage goes from 92% to 99% with 825 tests, and <code>fail_under</code> moves to 97 so the level is locked in.</p>
           <p><strong>Tests:</strong> <code>_trio.py</code> (7% &rarr; 100%) is now driven under <code>trio.run</code>: predicate and exception retries, giveup (sync, async, custom wait), <code>max_tries</code>/<code>max_time</code>, <code>attempt_timeout</code> on both paths, handler wrapping, the disabled path, <code>staticmethod</code> targets and the "trio is not installed" refusal. <code>_hedging.py</code> (90% &rarr; 100%) covers all hedges failing, hedge timeout, the <code>on_hedge</code> decorator and the <code>HedgingRetrying</code> context managers. The deprecated <code>_sync</code>/<code>_async</code> shims (0% &rarr; 100%) warn and point at the new API.</p>

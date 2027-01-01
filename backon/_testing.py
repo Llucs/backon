@@ -118,7 +118,7 @@ def assert_retried(fn: Callable[[], Any], expected_tries: int) -> None:
 
 def assert_not_retried(fn: Callable[[], Any]) -> None:
     call_count = 0
-    attempts: list[int] = []
+    attempts: list[int | None] = []
 
     def spy() -> Any:
         nonlocal call_count

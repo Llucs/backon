@@ -105,7 +105,7 @@ def _hedge_sync(
     predicate: _Predicate[Any] = operator.not_,
     **wait_gen_kwargs: Any,
 ) -> T:
-    on_hedge_list = []
+    on_hedge_list: list[Any] = []
     if on_hedge is not None:
         on_hedge_list = list(on_hedge) if hasattr(on_hedge, "__iter__") else [on_hedge]
 
@@ -186,7 +186,7 @@ async def _hedge_async(
     predicate: _Predicate[Any] = operator.not_,
     **wait_gen_kwargs: Any,
 ) -> T:
-    on_hedge_list = []
+    on_hedge_list: list[Any] = []
     if on_hedge is not None:
         on_hedge_list = list(on_hedge) if hasattr(on_hedge, "__iter__") else [on_hedge]
 

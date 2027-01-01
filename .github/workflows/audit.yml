@@ -29,8 +29,20 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install PDM
+        run: pip install pdm
+
+      - name: Export the locked dependency set
+        run: pdm export --no-hashes -o requirements-audit.txt
+
       - name: Install pip-audit
         run: pip install pip-audit
 
-      - name: Audit dependencies
-        run: pip-audit --strict --desc on
+      - name: Audit the locked dependencies
+        # pip-audit with no target audits the runner's own environment, which holds
+        # nothing but pip-audit itself. Export the lock so the audit covers the
+        # packages this project actually installs.
+        # PYSEC-2026-1845: pytest < 9.0.3 uses predictable /tmp/pytest-of-<user>
+        # directories. The fix ships in pytest 9.0.3, which requires Python >= 3.10,
+        # and this project still supports 3.9. Drop the ignore when 3.9 support ends.
+        run: pip-audit -r requirements-audit.txt --strict --desc on --ignore-vuln PYSEC-2026-1845

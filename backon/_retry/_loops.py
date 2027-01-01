@@ -192,9 +192,9 @@ def _retry_loop_sync(
                 if seconds > 0:
                     _check_hot_loop()
                     sleep(seconds)
-                    # idle_for is time spent waiting, not total elapsed (#33)
+                    # idle_for is time spent waiting, not total elapsed (#33);
+                    # _decide_outcome already credited call_state.idle_for here
                     state.idle_for += seconds
-                    call_state.idle_for += seconds
                 continue
             if _exc is not None:
                 if not_retryable:
@@ -360,9 +360,9 @@ async def _retry_loop_async(
                 if seconds > 0:
                     _check_hot_loop()
                     await sleep(seconds)
-                    # idle_for is time spent waiting, not total elapsed (#33)
+                    # idle_for is time spent waiting, not total elapsed (#33);
+                    # _decide_outcome already credited call_state.idle_for here
                     state.idle_for += seconds
-                    call_state.idle_for += seconds
                 continue
             if _exc is not None:
                 if not_retryable:

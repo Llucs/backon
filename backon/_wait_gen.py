@@ -37,6 +37,13 @@ class _Wait:
 
 def _accepted_kwargs(wait: Any, kwargs: dict[str, Any]) -> dict[str, Any]:
     """The subset of ``kwargs`` this wait generator's constructor accepts (#52)."""
+    nested = getattr(wait, "_waits", None)
+    if nested is not None:
+        # a composed wait: what matters is what its leaves accept
+        accepted: dict[str, Any] = {}
+        for child in nested:
+            accepted.update(_accepted_kwargs(child, kwargs))
+        return accepted
     cls = getattr(wait, "_cls", None) or type(wait)
     try:
         params = inspect.signature(cls.__init__).parameters

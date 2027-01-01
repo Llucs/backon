@@ -360,3 +360,56 @@ class TestWaitGenKwargError:
                 raise ValueError("boom")
 
             fail()
+
+
+# ------------------------------- #33 (review) call statistics count each wait once
+
+
+class TestIdleForIsNotDoubleCounted:
+    def test_call_statistics_report_each_wait_once(self):
+        retrying = backon.Retrying(
+            backon.constant,
+            exception=ValueError,
+            max_tries=2,
+            interval=0.01,
+            jitter=None,
+        )
+
+        def target():
+            raise ValueError("boom")
+
+        with pytest.raises(ValueError):
+            retrying.call(target)
+
+        assert retrying.statistics["idle_for"] == pytest.approx(0.01)
+
+
+# ------------------------------ #52 (review) nested compositions route kwargs too
+
+
+class TestNestedComposedWaitKwargs:
+    def test_kwargs_reach_the_leaf_generators(self):
+        sleeps = []
+
+        def target():
+            raise ValueError("boom")
+
+        nested = backon.wait_combine(
+            backon.wait_combine(backon.expo, backon.constant), backon.wait_random
+        )
+
+        with pytest.raises(ValueError):
+            backon.retry(
+                target,
+                nested,
+                exception=ValueError,
+                max_tries=2,
+                jitter=None,
+                sleep=sleeps.append,
+                base=2,
+                interval=0.5,
+                min=0.0,
+                max=0.0,
+            )
+
+        assert sleeps == [1.5]

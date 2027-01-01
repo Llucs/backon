@@ -113,7 +113,6 @@
         <li>Rich callbacks — on_attempt, on_backoff, on_success, on_giveup, before_sleep</li>
         <li>Circuit breaker — CLOSED/OPEN/HALF_OPEN states with automatic recovery</li>
         <li>Hedging — concurrent retry requests, first-success-wins</li>
-        <li>Prometheus / OpenTelemetry / structlog metrics — optional, zero hard dependencies</li>
         <li>Testing module — disable_retries, limit_retries, remove_backoff, assert_retried</li>
         <li>Trio support — retry with trio async framework</li>
         <li>Operator overloading — compose stops with <code>|</code> / <code>&amp;</code>, waits with <code>+</code></li>
@@ -229,11 +228,6 @@
           <p>Concurrent retry requests using ThreadPoolExecutor or asyncio tasks. First-success-wins strategy with configurable concurrency.</p>
         </div>
         <div class="card">
-          <div class="icon">📊</div>
-          <h3>Metrics <span class="tag tag-pro">PRO</span></h3>
-          <p>Prometheus, OpenTelemetry, and structlog collectors. Auto-detected at import time. Tracks attempts, successes, failures, hedge requests.</p>
-        </div>
-        <div class="card">
           <div class="icon">⏱️</div>
           <h3>Rate Limiter</h3>
           <p>Sliding window rate limiter. Throttles calls to avoid overwhelming backends. Integrated into all retry loops.</p>
@@ -274,7 +268,7 @@
     ...</pre>
       </div>
       <p style="margin-top: 12px; font-size: 14px; color: var(--text-dim);">
-        Plus new features: context manager, functional API, circuit breaker, hedging, metrics, operator composition, and more.
+        Plus new features: context manager, functional API, circuit breaker, hedging, operator composition, and more.
       </p>
     </section>
   </div>
@@ -292,7 +286,7 @@
     <a href="https://pypi.org/project/backon/" target="_blank">PyPI</a>
   </p>
   <p style="margin-top: 4px; font-size: 12px;">
-    Version 4.2.3 &middot; Python 3.10+ &middot; Zero dependencies
+    Version 4.4.5 &middot; Python 3.9+ &middot; Zero dependencies
   </p>
 </footer>
 

@@ -24,6 +24,20 @@ jobs:
           cache: pip
 
       - run: pip install pdm
+
+      - name: Verify the release tag matches the package version
+        if: github.event_name == 'release'
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(python -c "import tomllib, pathlib; print(tomllib.loads(pathlib.Path('pyproject.toml').read_text())['project']['version'])")
+          tag="${TAG#v}"
+          echo "pyproject version: ${version} / release tag: ${TAG}"
+          if [ "${version}" != "${tag}" ]; then
+            echo "::error::pyproject.toml says ${version} but the release tag is ${TAG}; publishing would upload the wrong code"
+            exit 1
+          fi
+
       - run: pdm build
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

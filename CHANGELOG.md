@@ -1,3 +1,14 @@
+## 4.4.6 - 2027-01-01
+
+Tooling and documentation only; no library code changed.
+
+- The Security Audit workflow exported nothing: `pip-audit` ran with no target and audited the runner's own environment. It now audits the exported lock, and the first real run flagged PYSEC-2026-1845 in pytest 8.4.2 (ignored by ID because the fix needs Python >= 3.10 and the project still supports 3.9).
+- The Codecov uploader was downloaded with `curl` and executed without an integrity check; it is now `codecov/codecov-action` pinned by full SHA.
+- The Coverage workflow ran on every branch push and every pull request, uploading the same commit twice; both triggers are limited to main.
+- The stale bot exempted `bug`, `enhancement` and `help wanted`, which are the labels on every open issue; it can act on the backlog now.
+- The release build now fails when the release tag and `pyproject.toml` version disagree, which is what broke the v4.4.3 publish.
+- The website is updated to the current release and no longer documents the metrics API removed in 4.3.0.
+
 ## 4.4.5 - 2026-08-03
 
 - Fix `ThreadPoolExecutor` leak on the exception path when `attempt_timeout` is set (#36). The executor created per attempt was only shut down on the timeout path, leaking worker threads whenever the target raised an exception. `_retry_loop_sync` now wraps the executor in `try/finally` so `_executor.shutdown(wait=False)` runs on every code path (success, timeout, and exception).

@@ -4,7 +4,7 @@ build-backend = "pdm.backend"
 
 [project]
 name = "backon"
-version = "4.4.5"
+version = "4.4.6"
 description = "Function decoration for backoff and retry"
 readme = "README.md"
 license = "MIT"
@@ -67,12 +67,11 @@ test = [
 
 [tool.coverage.run]
 source = ["backon"]
-omit = ["backon/_async.py", "backon/_sync.py", "backon/_hedging.py", "backon/_testing.py", "backon/_trio.py"]
 branch = true
 command_line = "-m pytest"
 
 [tool.coverage.report]
-fail_under = 95
+fail_under = 92
 show_missing = true
 skip_empty = true
 

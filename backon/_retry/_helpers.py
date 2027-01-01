@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import inspect
+
 from datetime import timedelta
 
 from backon._conditions import (
@@ -38,13 +40,22 @@ def _make_default_condition(exception, giveup, predicate):
 
             def wrapped(state):
                 if not retry_if_exception_type(exc_types)(state):
+                    if state.outcome is not None:
+                        state.outcome.not_retryable = True
                     return False
                 result = giveup(state.outcome.exception)
+                if inspect.isawaitable(result):
+                    if inspect.iscoroutine(result):
+                        result.close()
+                    raise TypeError(
+                        "giveup must be a synchronous predicate; an async giveup "
+                        "cannot be awaited inside the retry loop"
+                    )
                 if isinstance(result, bool):
                     return not result
                 if isinstance(result, (int, float)):
                     return float(result)
-                return True
+                return not bool(result)
 
             condition = wrapped
         return condition
@@ -54,6 +65,6 @@ def _make_default_condition(exception, giveup, predicate):
             return False
         if state.outcome.exception is not None:
             return False
-        return predicate(state.outcome.value)
+        return bool(predicate(state.outcome.value))
 
     return pred_condition

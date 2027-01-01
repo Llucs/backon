@@ -512,8 +512,8 @@ class TestTryAgain:
             calls.append(1)
             raise backon.TryAgain
 
-        result = f()
-        assert result is None
+        with pytest.raises(backon.RetryError):
+            f()
         assert len(calls) == 2
 
 
@@ -1049,12 +1049,12 @@ class TestHelpersGaps:
 
         condition = _make_default_condition(
             exception=ValueError,
-            giveup=lambda e: "retry",
+            giveup=lambda e: "stop",
             predicate=lambda x: False,
         )
         state = RetryState()
         state.outcome = Attempt(exception=ValueError("fail"))
-        assert condition(state) is True
+        assert condition(state) is False
 
 
 class TestCommonMoreGaps:
@@ -1215,7 +1215,7 @@ class TestDecideStopReturnsTrue:
         state.outcome = Attempt(exception=backon.AttemptTimeoutError(), tries=5)
         call_state = RetryCallState()
         stop = backon.stop_after_attempt(3)
-        action, _seconds, _details, _use_cb, suppress = _decide_outcome(
+        action, _seconds, _details, _use_cb, suppress, _nr = _decide_outcome(
             state,
             call_state,
             None,

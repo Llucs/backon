@@ -25,6 +25,13 @@ from backon._wait_gen import expo
 R = TypeVar("R")
 
 
+def _gave_up(retrying: Any) -> bool:
+    """True when the last call ended on an exception instead of a real result."""
+    state = getattr(retrying, "_state", None)
+    outcome = getattr(state, "outcome", None)
+    return outcome is not None and outcome.exception is not None
+
+
 class CircuitBreakerState(Enum):
     CLOSED = "CLOSED"
     OPEN = "OPEN"
@@ -103,7 +110,7 @@ class CircuitBreaker:
                 self._half_open_calls += 1
         try:
             result = fn(*args, **kwargs)
-        except BaseException:
+        except Exception:
             self.record_failure()
             raise
         self.record_success()
@@ -122,7 +129,7 @@ class CircuitBreaker:
                 self._half_open_calls += 1
         try:
             result = await fn(*args, **kwargs)
-        except BaseException:
+        except Exception:
             self.record_failure()
             raise
         self.record_success()
@@ -215,9 +222,12 @@ class BreakerRetrying:
                 self._breaker._half_open_calls += 1
         try:
             result = self._retrying.call(target, *args, **kwargs)
-        except BaseException:
+        except Exception:
             self._breaker.record_failure()
             raise
+        if _gave_up(self._retrying):
+            self._breaker.record_failure()
+            return cast(R, result)
         self._breaker.record_success()
         return cast(R, result)
 
@@ -234,8 +244,11 @@ class BreakerRetrying:
                 self._breaker._half_open_calls += 1
         try:
             result = await self._retrying.async_call(target, *args, **kwargs)
-        except BaseException:
+        except Exception:
             self._breaker.record_failure()
             raise
+        if _gave_up(self._retrying):
+            self._breaker.record_failure()
+            return cast(R, result)
         self._breaker.record_success()
         return cast(R, result)

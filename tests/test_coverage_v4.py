@@ -657,7 +657,7 @@ class TestGiveupReturnsTruthyString:
             interval=0,
             jitter=None,
             max_tries=3,
-            giveup=lambda e: "yes",
+            giveup=lambda e: "stop",
         )
         def fn():
             calls.append(1)
@@ -665,7 +665,7 @@ class TestGiveupReturnsTruthyString:
 
         with pytest.raises(ValueError):
             fn()
-        assert len(calls) == 3
+        assert len(calls) == 1
 
 
 class TestOnPredicateSyncGeneratorCollectedNone:
@@ -838,10 +838,10 @@ class TestMakeDefaultConditionReturnTrue:
                 fn,
                 backon.constant,
                 exception=ValueError,
-                giveup=lambda e: "yes",
+                giveup=lambda e: "stop",
                 max_tries=3,
                 jitter=None,
                 interval=0,
                 sleep=lambda s: None,
             )
-        assert len(calls) == 3
+        assert len(calls) == 1

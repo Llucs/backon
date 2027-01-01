@@ -140,7 +140,7 @@ class retry_if_result(RetryCondition):
             return False
         if state.outcome.exception is not None:
             return False
-        return self.predicate(state.outcome.value)
+        return bool(self.predicate(state.outcome.value))
 
 
 class retry_if_not_result(RetryCondition):

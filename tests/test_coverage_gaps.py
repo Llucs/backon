@@ -19,6 +19,7 @@ from backon._conditions import (
 )
 from backon._rate_limiter import RateLimiter
 from backon._retry._classes import Retrying, RetryingCaller, _RetryAttempt
+from backon._state import RetryError
 from backon._retry._decide import _decide_outcome, _RetryAction
 from backon._retry._helpers import _make_default_condition, _make_default_stop
 from backon._retry._inner import _retry_async_inner, _retry_sync_inner
@@ -182,28 +183,27 @@ class TestDecoratorGiveupTruthyNonBool:
             max_tries=3,
             jitter=None,
             interval=0.01,
-            giveup=lambda e: "retry",
+            giveup=lambda e: "stop",
         )
         def flaky():
             calls.append(1)
-            if len(calls) < 3:
-                raise ValueError("fail")
-            return "ok"
+            raise ValueError("fail")
 
-        assert flaky() == "ok"
-        assert len(calls) == 3
+        with pytest.raises(ValueError):
+            flaky()
+        assert len(calls) == 1
 
 
 class TestMakeDefaultConditionEdgeCases:
     def test_giveup_returns_truthy_non_bool(self):
         condition = _make_default_condition(
             exception=ValueError,
-            giveup=lambda e: "retry",
+            giveup=lambda e: "stop",
             predicate=lambda x: False,
         )
         state = RetryState()
         state.outcome = Attempt(exception=ValueError("fail"))
-        assert condition(state) is True
+        assert condition(state) is False
 
     def test_predicate_condition_outcome_none(self):
         condition = _make_default_condition(
@@ -234,7 +234,7 @@ class TestDecideOutcomeEdgeCases:
         )
         wait = _FiniteWait()
         wait.next()
-        action, _seconds, _details, _use_cb, _suppress = _decide_outcome(
+        action, _seconds, _details, _use_cb, _suppress, _nr = _decide_outcome(
             state,
             call_state,
             wait,
@@ -259,7 +259,7 @@ class TestDecideOutcomeEdgeCases:
         stop = _make_default_stop(max_tries=10, max_time=None)
         wait = _FiniteWait()
         wait.next()
-        action, _seconds, _details, _use_cb, _suppress = _decide_outcome(
+        action, _seconds, _details, _use_cb, _suppress, _nr = _decide_outcome(
             state,
             call_state,
             wait,
@@ -286,7 +286,7 @@ class TestDecideOutcomeEdgeCases:
         stop = _make_default_stop(max_tries=2, max_time=None)
         wait = constant(interval=0.01)
         wait.next()
-        action, _seconds, _details, _use_cb, _suppress = _decide_outcome(
+        action, _seconds, _details, _use_cb, _suppress, _nr = _decide_outcome(
             state,
             call_state,
             wait,
@@ -311,7 +311,7 @@ class TestDecideOutcomeEdgeCases:
         stop = _make_default_stop(max_tries=10, max_time=None)
         wait = _FiniteWait()
         wait.next()
-        action, _seconds, _details, _use_cb, _suppress = _decide_outcome(
+        action, _seconds, _details, _use_cb, _suppress, _nr = _decide_outcome(
             state,
             call_state,
             wait,
@@ -540,16 +540,16 @@ class TestTryAgainStopIteration:
                 raise TryAgain
             return "ok"
 
-        result = _retry_sync_inner(
-            target,
-            constant,
-            condition=backon.retry_always(),
-            max_tries=2,
-            jitter=None,
-            wait_gen_kwargs={"interval": 0.01},
-            sleep=lambda s: None,
-        )
-        assert result is None
+        with pytest.raises(RetryError):
+            _retry_sync_inner(
+                target,
+                constant,
+                condition=backon.retry_always(),
+                max_tries=2,
+                jitter=None,
+                wait_gen_kwargs={"interval": 0.01},
+                sleep=lambda s: None,
+            )
 
     @pytest.mark.asyncio
     async def test_try_again_stop_condition_async(self):
@@ -561,15 +561,15 @@ class TestTryAgainStopIteration:
                 raise TryAgain
             return "ok"
 
-        result = await _retry_async_inner(
-            target,
-            constant,
-            condition=backon.retry_always(),
-            max_tries=2,
-            jitter=None,
-            wait_gen_kwargs={"interval": 0.01},
-        )
-        assert result is None
+        with pytest.raises(RetryError):
+            await _retry_async_inner(
+                target,
+                constant,
+                condition=backon.retry_always(),
+                max_tries=2,
+                jitter=None,
+                wait_gen_kwargs={"interval": 0.01},
+            )
 
 
 class TestLoopTryAgainEdgeCases:
@@ -649,17 +649,17 @@ class TestLoopTryAgainEdgeCases:
                 raise backon.TryAgain
             return "ok"
 
-        result = await backon.retry(
-            target,
-            backon.constant,
-            condition=backon.retry_always(),
-            max_tries=2,
-            jitter=None,
-            interval=0.01,
-            logger=None,
-            on_backoff=lambda d: None,
-        )
-        assert result is None
+        with pytest.raises(RetryError):
+            await backon.retry(
+                target,
+                backon.constant,
+                condition=backon.retry_always(),
+                max_tries=2,
+                jitter=None,
+                interval=0.01,
+                logger=None,
+                on_backoff=lambda d: None,
+            )
         assert len(calls) == 2
 
     def test_sync_loop_try_again_positive_wait(self):

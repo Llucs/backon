@@ -17,6 +17,7 @@ from backon._common import (
     _prepare_logger,
     is_enabled,
 )
+from backon._retry._helpers import _make_default_condition
 from backon._conditions import (
     RetryCondition,
     retry_if_exception_type,
@@ -514,23 +515,9 @@ def on_exception(
             giveup_log_level,
         )
 
-        exc_types: tuple[type[Exception], ...]
-        exc_types = (exception,) if isinstance(exception, type) else tuple(exception)
-
-        condition: RetryCondition = retry_if_exception_type(exc_types)
-        if giveup is not None:
-
-            def _condition(state: RetryState) -> bool | float:
-                if not retry_if_exception_type(exc_types)(state):
-                    return False
-                result = giveup(state.outcome.exception)  # type: ignore[union-attr,arg-type]
-                if isinstance(result, bool):
-                    return not result
-                if isinstance(result, (int, float)):
-                    return float(result)
-                return True
-
-            condition = cast(RetryCondition, _condition)
+        condition: RetryCondition = _make_default_condition(
+            exception, giveup, predicate=None
+        )
 
         _kw = _build_retry_kw(
             condition,

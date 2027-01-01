@@ -160,11 +160,19 @@ class retry_all(RetryCondition):
         self.conditions = conditions
 
     def __call__(self, state: RetryState) -> bool | float:
+        wait: float | None = None
         for c in self.conditions:
             result = c(state)
-            if isinstance(result, bool) and not result:
+            if isinstance(result, bool):
+                if not result:
+                    return False
+            elif isinstance(result, (int, float)):
+                # a numeric result is a custom wait, like in retry_any (#41)
+                if wait is None:
+                    wait = float(result)
+            elif not result:
                 return False
-        return True
+        return wait if wait is not None else True
 
 
 class retry_any(RetryCondition):

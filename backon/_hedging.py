@@ -32,6 +32,14 @@ class HedgeError(Exception):
     pass
 
 
+def _check_max_hedge(max_hedge: Any) -> None:
+    """Reject max_hedge values that no executor or task list can honour (#80)."""
+    if isinstance(max_hedge, bool) or not isinstance(max_hedge, int):
+        raise TypeError(f"max_hedge must be an int, got {type(max_hedge).__name__}")
+    if max_hedge < 1:
+        raise ValueError(f"max_hedge must be at least 1, got {max_hedge}")
+
+
 def hedge(
     target: Callable[..., R],
     wait_gen: _WaitGenerator = expo,
@@ -105,6 +113,7 @@ def _hedge_sync(
     predicate: _Predicate[Any] = operator.not_,
     **wait_gen_kwargs: Any,
 ) -> T:
+    _check_max_hedge(max_hedge)
     on_hedge_list: list[Any] = []
     if on_hedge is not None:
         on_hedge_list = list(on_hedge) if hasattr(on_hedge, "__iter__") else [on_hedge]
@@ -137,9 +146,10 @@ def _hedge_sync(
                 kwargs=kw or {},
             )
             futures.add(fut)
-
-        for handler in on_hedge_list:
-            handler({"max_hedge": max_hedge, "target": target, "hedge_count": _i + 1})  # type: ignore[typeddict-item, typeddict-unknown-key]
+            for handler in on_hedge_list:
+                handler(
+                    {"max_hedge": max_hedge, "target": target, "hedge_count": _i + 1}
+                )  # type: ignore[typeddict-item, typeddict-unknown-key]
 
         deadline = None if timeout is None else time.monotonic() + timeout
         pending = set(futures)
@@ -186,6 +196,7 @@ async def _hedge_async(
     predicate: _Predicate[Any] = operator.not_,
     **wait_gen_kwargs: Any,
 ) -> T:
+    _check_max_hedge(max_hedge)
     on_hedge_list: list[Any] = []
     if on_hedge is not None:
         on_hedge_list = list(on_hedge) if hasattr(on_hedge, "__iter__") else [on_hedge]
@@ -213,10 +224,11 @@ async def _hedge_async(
             kwargs=kw or {},
         )
 
-    tasks = [asyncio.create_task(run_hedge()) for _ in range(max_hedge)]
-
-    for handler in on_hedge_list:
-        handler({"max_hedge": max_hedge, "target": target, "hedge_count": len(tasks)})  # type: ignore[typeddict-item, typeddict-unknown-key]
+    tasks = []
+    for _i in range(max_hedge):
+        tasks.append(asyncio.create_task(run_hedge()))
+        for handler in on_hedge_list:
+            handler({"max_hedge": max_hedge, "target": target, "hedge_count": _i + 1})  # type: ignore[typeddict-item, typeddict-unknown-key]
 
     first_exc = None
     pending = set(tasks)
@@ -323,6 +335,7 @@ class HedgingRetrying:
         timeout: float | None = None,
         **wait_gen_kwargs: Any,
     ) -> None:
+        _check_max_hedge(max_hedge)
         self._wait_gen = wait_gen
         self._max_hedge = max_hedge
         self._exception = exception

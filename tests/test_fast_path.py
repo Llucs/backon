@@ -1128,7 +1128,10 @@ class TestFastPathCustomWait:
                 wait_gen_kwargs={},
                 sleep=lambda s: sleeps.append(s),
             )
-        assert sleeps == ["_next_wait", 0.789, "_next_wait", 0.789], f"Got {sleeps}"
+        # the wait is resolved before stop(), so stop_before_delay sees it (#45)
+        assert sleeps == ["_next_wait", 0.789, "_next_wait", 0.789, "_next_wait"], (
+            f"Got {sleeps}"
+        )
 
     async def test_async_condition_float_on_success_path(self):
         sleeps = []
@@ -1222,7 +1225,10 @@ class TestFastPathCustomWait:
                 wait_gen_kwargs={},
                 sleep=asleep,
             )
-        assert sleeps == ["_next_wait", 0.789, "_next_wait", 0.789], f"Got {sleeps}"
+        # the wait is resolved before stop(), so stop_before_delay sees it (#45)
+        assert sleeps == ["_next_wait", 0.789, "_next_wait", 0.789, "_next_wait"], (
+            f"Got {sleeps}"
+        )
 
     def test_sync_condition_float_on_success_path(self):
         sleeps = []

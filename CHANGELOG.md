@@ -1,3 +1,25 @@
+## 4.5.1 - 2027-01-01
+
+Fixes for the remaining open bug reports. Each one has a regression test in
+`tests/test_regressions_451.py` that fails on 4.5.0.
+
+### Fixed
+
+- `max_hedge` was not validated: `0` and negative values died inside the executor (`ValueError: max_workers must be greater than 0`) in the sync API and ended in `HedgeError` in the async one. It is rejected up front now, and a non-int raises `TypeError` (#80).
+- `on_hedge` fired once, with `hedge_count` always equal to `max_hedge`, instead of once per hedge request with the running count (#51).
+- `retry_all` discarded the custom wait returned by a sub-condition, so combining a condition that returns a float silently lost the wait; `retry_any` already kept it (#41).
+- A handler passed as a string was split into one handler per character and failed later with `'str' object is not callable`; a non-callable handler raises a clear `TypeError` (#34).
+- `RetryingCaller`/`AsyncRetryingCaller` turned an empty `wait_gen_kwargs` dict into `None`, which only worked because the retry loop converted it back (#29).
+- `state.idle_for` accumulated the total elapsed time on every failure, so it grew quadratically; it counts the time actually spent waiting now (#33).
+- `wait_combine` and `+` forwarded every shared kwarg to every sub-generator, so `wait_combine(expo, constant)` with `base=` and `interval=` raised `TypeError`. Each generator receives the kwargs it accepts, and a kwarg no generator accepts is reported (#52).
+- The fast path's `_FastState`/`_FastOutcome` lacked `start_time`, `idle_for`, `target` and `outcome.wait`, so `stop_before_delay` silently behaved like `stop_after_delay` and custom conditions reading those fields raised `AttributeError`. The fields are exposed, and the upcoming wait is resolved before `stop()` runs (#35, #45).
+- A wait-generator kwarg the generator does not accept reported the private class name; the error now names the parameter, the accepted parameters, and points out that `condition`/`stop`/`name` belong to the retry call (#53).
+
+### Documentation
+
+- `wait_chain` is documented as cycling through its generators, one value each in turn, instead of "sequentially" (#55).
+- `attempt_timeout` documents that a synchronous call already running in its worker thread cannot be interrupted when the timeout expires; the thread finishes in the background (#82).
+
 ## 4.5.0 - 2027-01-01
 
 Every item below was reproduced against 4.4.5 first and has a regression test in

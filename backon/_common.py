@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import inspect
 import logging
 import threading
 import time as time_module
@@ -64,9 +65,36 @@ def _maybe_call(f, *args, **kwargs):
     return f
 
 
+def _wait_gen_kwargs_error(wait_gen, kwargs, exc):
+    """Explain a rejected wait-generator kwarg instead of the class name (#53)."""
+    name = getattr(wait_gen, "__name__", type(wait_gen).__name__)
+    try:
+        params = inspect.signature(wait_gen).parameters
+        accepted = sorted(p for p in params if p != "self")
+    except (TypeError, ValueError):
+        accepted = []
+    hint = ""
+    retry_level = sorted(
+        set(kwargs)
+        & {"condition", "stop", "name", "max_tries", "max_time", "giveup", "predicate"}
+    )
+    if retry_level:
+        hint = (
+            f" {', '.join(retry_level)} belong to the retry call, not to the wait"
+            " generator."
+        )
+    return (
+        f"{name}() rejected {', '.join(sorted(kwargs))}: {exc}. "
+        f"Accepted wait generator parameters: {', '.join(accepted) or 'none'}.{hint}"
+    )
+
+
 def _init_wait_gen(wait_gen, wait_gen_kwargs):
     kwargs = {k: _maybe_call(v) for k, v in wait_gen_kwargs.items()}
-    return wait_gen(**kwargs)
+    try:
+        return wait_gen(**kwargs)
+    except TypeError as exc:
+        raise TypeError(_wait_gen_kwargs_error(wait_gen, kwargs, exc)) from exc
 
 
 def _next_wait(wait, send_value, jitter, elapsed, max_time):
@@ -117,11 +145,39 @@ class _LazyLogHandler:
         self._handler(details)
 
 
+def _handler_list(user_handlers, what="handler"):
+    """Normalise a handler argument into a list of callables (#34).
+
+    A string satisfies ``hasattr(__iter__)``, so the old code split it into one
+    handler per character and failed later with "'str' object is not callable".
+    """
+    if isinstance(user_handlers, (str, bytes)):
+        raise TypeError(
+            f"{what} must be a callable or an iterable of callables, "
+            f"got {type(user_handlers).__name__}: {user_handlers!r}"
+        )
+    if callable(user_handlers):
+        return [user_handlers]
+    if hasattr(user_handlers, "__iter__"):
+        items = list(user_handlers)
+        for item in items:
+            if isinstance(item, (str, bytes)) or not callable(item):
+                raise TypeError(
+                    f"{what} items must be callable, "
+                    f"got {type(item).__name__}: {item!r}"
+                )
+        return items
+    raise TypeError(
+        f"{what} must be a callable or an iterable of callables, "
+        f"got {type(user_handlers).__name__}: {user_handlers!r}"
+    )
+
+
 def _config_handlers(
     user_handlers, *, default_handler=None, logger=None, log_level=None
 ):
     if isinstance(user_handlers, list) and logger is None:
-        return user_handlers
+        return _handler_list(user_handlers)
     handlers = []
     if logger is not None and user_handlers is None:
         assert log_level is not None
@@ -131,15 +187,9 @@ def _config_handlers(
         handlers.append(
             functools.partial(default_handler, logger=logger, log_level=log_level)
         )
-        if hasattr(user_handlers, "__iter__"):
-            handlers += list(user_handlers)
-        else:
-            handlers.append(user_handlers)
+        handlers += _handler_list(user_handlers)
     elif user_handlers is not None:
-        if hasattr(user_handlers, "__iter__"):
-            handlers += list(user_handlers)
-        else:
-            handlers.append(user_handlers)
+        handlers += _handler_list(user_handlers)
     return handlers
 
 

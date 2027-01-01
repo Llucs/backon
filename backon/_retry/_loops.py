@@ -121,6 +121,9 @@ def _retry_loop_sync(
                 if seconds > 0:
                     _check_hot_loop()
                     sleep(seconds)
+                    # idle_for is time spent waiting, not total elapsed (#33)
+                    state.idle_for += seconds
+                    call_state.idle_for += seconds
                 continue
             except Exception as exc:
                 _refresh_elapsed(state, call_state, start_time)
@@ -128,10 +131,8 @@ def _retry_loop_sync(
                 outcome.exception = exc
                 outcome.value = None
                 state.outcome = outcome
-                state.idle_for += state.elapsed
                 call_state.outcome = outcome
                 call_state.outcome_timestamp = _now()
-                call_state.idle_for += call_state.elapsed
                 _call_hdlrs(after, state.to_details())
 
                 outcome_data = _decide_outcome(
@@ -191,6 +192,9 @@ def _retry_loop_sync(
                 if seconds > 0:
                     _check_hot_loop()
                     sleep(seconds)
+                    # idle_for is time spent waiting, not total elapsed (#33);
+                    # _decide_outcome already credited call_state.idle_for here
+                    state.idle_for += seconds
                 continue
             if _exc is not None:
                 if not_retryable:
@@ -285,6 +289,9 @@ async def _retry_loop_async(
                 if seconds > 0:
                     _check_hot_loop()
                     await sleep(seconds)
+                    # idle_for is time spent waiting, not total elapsed (#33)
+                    state.idle_for += seconds
+                    call_state.idle_for += seconds
                 continue
             except Exception as exc:
                 _refresh_elapsed(state, call_state, start_time)
@@ -292,10 +299,8 @@ async def _retry_loop_async(
                 outcome.exception = exc
                 outcome.value = None
                 state.outcome = outcome
-                state.idle_for += state.elapsed
                 call_state.outcome = outcome
                 call_state.outcome_timestamp = _now()
-                call_state.idle_for += call_state.elapsed
                 await _call_hdlrs_async(after, state.to_details())
 
                 outcome_data = _decide_outcome(
@@ -355,6 +360,9 @@ async def _retry_loop_async(
                 if seconds > 0:
                     _check_hot_loop()
                     await sleep(seconds)
+                    # idle_for is time spent waiting, not total elapsed (#33);
+                    # _decide_outcome already credited call_state.idle_for here
+                    state.idle_for += seconds
                 continue
             if _exc is not None:
                 if not_retryable:

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Changelog — backon</title>
-<meta name="description" content="Release history and changelog for backon, from version 3.0.0 through 4.4.5.">
+<meta name="description" content="Release history and changelog for backon, from version 3.0.0 through 4.5.0.">
 <link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../css/style.css">
 </head>
@@ -46,13 +46,29 @@
     </div>
 
     <div class="alert alert-info" style="margin-bottom: 32px;">
-      <strong>Latest version:</strong> 4.4.5 (2026-08-03) &middot;
+      <strong>Latest version:</strong> 4.5.0 (2027-01-01) &middot;
       <a href="https://pypi.org/project/backon/" target="_blank">View on PyPI</a>
     </div>
 
     <div class="api-card">
       <details open>
-        <summary><strong>4.4.5</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-08-03</span> <span class="tag tag-new" style="margin-left: 8px;">LATEST</span></summary>
+        <summary><strong>4.5.0</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2027-01-01</span> <span class="tag tag-new" style="margin-left: 8px;">LATEST</span></summary>
+        <div class="body">
+          <p><strong>Fix:</strong> an exception outside the <code>exception=</code> list was swallowed into <code>None</code> when <code>raise_on_giveup=False</code>, and <code>retry_error_callback</code> ran for it. Non-retryable exceptions always propagate now.</p>
+          <p><strong>Fix:</strong> <code>TryAgain</code> running out of retries returned <code>None</code>; it raises <code>RetryError</code> now.</p>
+          <p><strong>Fix:</strong> <code>max_time</code> was measured when an attempt started, so a slow attempt still got another try. It is measured when the attempt ends.</p>
+          <p><strong>Fix:</strong> a truthy non-bool <code>giveup</code> kept retrying and an async <code>giveup</code> looped forever; results are booleans and an async giveup raises <code>TypeError</code>.</p>
+          <p><strong>Fix:</strong> hedging waited for the slowest call and dropped successful hedges when the first finisher failed. The first success wins now, sync and async.</p>
+          <p><strong>Fix:</strong> <code>CircuitBreaker</code> could deadlock after a stale success, counted cancellation as a failure, and <code>BreakerRetrying</code> recorded a quiet giveup as a success.</p>
+          <p><strong>Fix:</strong> <code>Retrying.call()</code> ignored <code>enabled=False</code>; callable <code>max_tries</code>/<code>max_time</code> were resolved at decoration; exponential waits overflowed after ~1024 attempts; <code>wait_exponential_jitter</code> started at twice <code>initial</code>; async <code>before</code> handlers were never awaited; <code>retry_with(wait_gen=...)</code> reused the old kwargs; async retries needed an asyncio loop under trio.</p>
+          <p><strong>Tests:</strong> every fix has a regression test that fails on 4.4.5.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="api-card">
+      <details>
+        <summary><strong>4.4.5</strong> <span style="color: var(--text-dim); font-weight: 400;">&mdash; 2026-08-03</span></summary>
         <div class="body">
           <p><strong>Fix:</strong> <code>ThreadPoolExecutor</code> leak when <code>attempt_timeout</code> is set (#36). The per-attempt executor was only shut down on the timeout path, leaking worker threads whenever the target raised; it is now wrapped in <code>try/finally</code> so <code>shutdown(wait=False)</code> runs on success, timeout and exception.</p>
           <p><strong>Fix:</strong> handler <code>details</code> always carrying empty <code>args</code> and <code>kwargs</code> (#73). The real call arguments are now plumbed from every entry point into <code>RetryState</code>/<code>RetryCallState</code>, so <code>details["args"]</code> and <code>details["kwargs"]</code> hold the actual call arguments.</p>

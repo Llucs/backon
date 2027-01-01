@@ -1,3 +1,30 @@
+## Behaviour changes since 4.4.5
+
+These are deliberate changes in what the library does, not just bug fixes. Each
+one either makes a documented promise true or replaces a silent failure with a
+visible one.
+
+- **`on_hedge` runs once per hedge request**, with the running `hedge_count`; it used to run once with `hedge_count == max_hedge`. The handler was documented as per-request, and firing once made it useless for observing hedges.
+- **The fast path resolves the upcoming wait before `stop()` runs.** Without it `stop_before_delay` silently behaved like `stop_after_delay`; the cost is one extra wait-generator step on the attempt that stops the loop.
+- **A non-callable handler (a string, a number) raises `TypeError` at setup.** A string used to be split into one handler per character and fail later with `'str' object is not callable`, far from the cause.
+- **An async handler passed to a synchronous retry raises `TypeError`.** It used to be dropped with only a `RuntimeWarning`, so the handler silently never ran.
+- **An async `giveup` raises `TypeError`.** It was never awaited and looped forever.
+- **Uncapped `expo`, `fibo` and `wait_random_exponential` saturate at the largest representable wait** instead of raising `OverflowError` around the 1024th retry. An unbounded backoff should not crash the retry loop; a `max_value` still stops it at the cap.
+- **An exception outside the `exception=` list always propagates**, even with `raise_on_giveup=False`; it used to be swallowed into `None` and reported to `retry_error_callback`. A non-retryable error is not a giveup.
+- **Running out of retries on `TryAgain` raises `RetryError`** (it returned `None`) and reports a giveup to `on_giveup`/`retry_error_callback`, like every other giveup.
+- **A number returned by predicate is no longer a custom wait.** The result is coerced to bool: a non-zero number retries using the wait generator, and 0 means do not retry. A predicate returning `0` used to be read as a zero wait, which retried forever without pausing.
+- **`wait_combine` and `+` give each generator only the kwargs it accepts**, and a kwarg nobody accepts raises `TypeError`. `wait_combine(expo, constant)` with `base=` and `interval=` used to fail on whichever generator was checked first.
+- **`state.idle_for` counts time spent waiting**, not the cumulative elapsed time, which made the statistic grow quadratically.
+- **An invalid `max_hedge` raises `ValueError`/`TypeError` up front**, instead of a `ThreadPoolExecutor` error or a bare `HedgeError` after creating nothing.
+- **Async hedging works under trio**; `@on_hedge` on an async function used to raise `RuntimeError: no running event loop`.
+- **`RateLimiter` waits until it grants a slot** instead of sleeping the remaining time and running the refused call anyway, which let a window carry one call more than allowed.
+- **`details["target"]` is the decorated function**, not an internal wrapper, so `details["target"].__name__` is meaningful again.
+- **Reusing one decorator no longer duplicates log records**; each decoration was adding its handlers to the shared closure.
+- **`wait_exponential_jitter` starts at `initial`**, not twice that; the first wait was doubled, which made every jittered backoff start at the wrong place.
+- **Hedging returns the first success** instead of waiting for the slowest call; a hedge exists to take the fastest answer, not the slowest one.
+- **Iterating a `Retrying` raises the failure** when the wait values run out, instead of ending silently; a `for` loop that just stops looks like success to the caller.
+- **Coverage is measured on every module** (`fail_under` 97): the old 100% excluded `_hedging.py`, `_testing.py` and `_trio.py`.
+- **Generator targets are still buffered** (known issue, #62): the generator runs to completion before the first item reaches the caller. Streaming would duplicate items on any retry after the first delivery, because a retry cannot know what the consumer already kept.
 ## 4.5.3 - 2027-01-01
 
 Bugs found by exercising the public API on 4.5.2.

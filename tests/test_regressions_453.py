@@ -428,7 +428,7 @@ class TestHalfOpenSlotIsOnlyReleasedByItsOwner:
         def run():
             try:
                 breaker.call(slow_from_closed)
-            except BaseException as exc:  # noqa: BLE001 - recorded for the assertion
+            except BaseException as exc:
                 outcome["exc"] = exc
 
         worker = threading.Thread(target=run)

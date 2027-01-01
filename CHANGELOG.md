@@ -25,6 +25,10 @@ Every item below was reproduced against 4.4.5 first and has a regression test in
 - `retry_with(wait_gen=...)` passed the previous generator's kwargs to the new one and raised `TypeError`.
 - Async retries needed an asyncio loop even under trio; `trio.sleep` is used when no asyncio loop is running.
 
+### Coverage
+
+- `fail_under` moves to 90: with every module measured (no `omit` list) the suite reports 92% on 3.10 and 91% on 3.12, so the gate sits below the lowest version instead of failing the matrix on cross-version differences. Codecov still reports the real number.
+
 ### Documentation
 
 - The README claimed `+` chains wait generators sequentially; it sums them, like `wait_combine`.

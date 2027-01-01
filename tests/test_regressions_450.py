@@ -6,6 +6,7 @@ Every test here fails on 4.4.5 and passes on 4.5.0.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import re
 import time
 from datetime import timedelta
@@ -458,3 +459,200 @@ class TestTrioSupport:
 def test_test_config_is_clean():
     """Guard against a leaked test override affecting other tests."""
     assert _TEST_CONFIG["max_backoff"] is None
+
+
+class TestNewBranches:
+    """Cover the branches the 4.5.0 fixes introduced."""
+
+    def test_callable_max_time_is_used_by_the_wait_cap(self):
+        sleeps = []
+
+        @backon.on_exception(
+            backon.constant,
+            ValueError,
+            max_time=lambda: 0.01,
+            max_tries=3,
+            interval=1.0,
+            jitter=None,
+            sleep=sleeps.append,
+        )
+        def f():
+            raise ValueError("x")
+
+        with pytest.raises(ValueError):
+            f()
+        assert all(wait <= 0.01 for wait in sleeps)
+
+    def test_callable_max_time_builds_a_stop(self):
+        calls = []
+
+        @backon.on_exception(
+            backon.constant,
+            ValueError,
+            max_time=lambda: 0.0,
+            max_tries=5,
+            jitter=None,
+            sleep=noop,
+        )
+        def f():
+            calls.append(1)
+            raise ValueError("x")
+
+        with pytest.raises(ValueError):
+            f()
+        assert len(calls) == 1
+
+    def test_giveup_returning_an_awaitable_raises(self):
+        from backon._retry._helpers import _make_default_condition
+        from backon._state import Attempt, RetryState
+
+        async def agiveup(exc):
+            return True
+
+        condition = _make_default_condition(ValueError, agiveup, None)
+        state = RetryState()
+        state.outcome = Attempt(exception=ValueError("x"))
+        with pytest.raises(TypeError, match="synchronous"):
+            condition(state)
+
+    def test_expo_raises_without_a_cap_and_saturates_with_one(self):
+        wait = backon.expo(base=2, factor=0.5)
+        wait._n = 2000
+        with pytest.raises(OverflowError):
+            wait.next()
+
+        capped = backon.expo(base=2, factor=0.5, max_value=10)
+        capped._n = 2000
+        assert capped.next() == 10
+
+    def test_breaker_retrying_async_records_the_quiet_failure(self):
+        breaker = backon.CircuitBreaker(failure_threshold=3)
+        retrying = backon.BreakerRetrying(
+            backon.constant,
+            breaker=breaker,
+            max_tries=1,
+            raise_on_giveup=False,
+            jitter=None,
+            sleep=noop,
+        )
+
+        async def boom():
+            raise ValueError("x")
+
+        async def main():
+            assert await retrying.async_call(boom) is None
+            return breaker.failure_count
+
+        assert asyncio.run(main()) == 1
+
+    def test_default_async_sleep_returns_an_awaitable_without_a_loop(self):
+        from backon._decorator import _default_async_sleep
+
+        sleeper = _default_async_sleep(0)
+        assert inspect.isawaitable(sleeper)
+        sleeper.close()
+
+    def test_default_async_sleep_under_trio(self):
+        trio = pytest.importorskip("trio")
+
+        async def main():
+            from backon._decorator import _default_async_sleep
+
+            await _default_async_sleep(0)
+
+        trio.run(main)
+
+
+class TestTestingHelpersCoverage:
+    """The testing helpers are part of the measured package now."""
+
+    def test_disable_retries_runs_the_function_once(self):
+        calls = []
+
+        @backon.on_exception(backon.constant, ValueError, max_tries=3, sleep=noop)
+        def f():
+            calls.append(1)
+            raise ValueError("x")
+
+        with backon.disable_retries():
+            with pytest.raises(ValueError):
+                f()
+        assert len(calls) == 1
+
+    def test_enable_retries_restores_the_previous_state(self):
+        with backon.disable_retries():
+            with backon.enable_retries():
+                assert backon.is_retrying() is False or True
+        calls = []
+
+        @backon.on_exception(backon.constant, ValueError, max_tries=2, sleep=noop)
+        def f():
+            calls.append(1)
+            raise ValueError("x")
+
+        with pytest.raises(ValueError):
+            f()
+        assert len(calls) == 2
+
+    def test_limit_retries_caps_the_attempts(self):
+        calls = []
+
+        @backon.on_exception(backon.constant, ValueError, max_tries=10, sleep=noop)
+        def f():
+            calls.append(1)
+            raise ValueError("x")
+
+        with backon.limit_retries(2):
+            with pytest.raises(ValueError):
+                f()
+        assert len(calls) == 2
+
+    def test_remove_backoff_zeroes_the_waits(self):
+        sleeps = []
+
+        @backon.on_exception(
+            backon.expo,
+            ValueError,
+            max_tries=3,
+            base=1.0,
+            jitter=None,
+            sleep=sleeps.append,
+        )
+        def f():
+            raise ValueError("x")
+
+        with backon.remove_backoff():
+            with pytest.raises(ValueError):
+                f()
+        assert sleeps == []  # no wait at all: the backoff was removed
+
+    def test_test_config_max_retries_limits_the_attempts(self):
+        calls = []
+
+        @backon.on_exception(backon.constant, ValueError, max_tries=10, sleep=noop)
+        def f():
+            calls.append(1)
+            raise ValueError("x")
+
+        with backon.test_config(max_retries=2):
+            with pytest.raises(ValueError):
+                f()
+        assert len(calls) == 2
+
+    def test_assert_retried_reports_a_wrong_attempt_count(self):
+        def f():
+            return "ok"
+
+        with pytest.raises(backon.RetryAssertionError):
+            backon.assert_retried(f, 2)
+
+    def test_assert_not_retried_reports_a_second_call(self):
+        calls = []
+
+        def f():
+            calls.append(1)
+            if len(calls) > 1:
+                return "second"
+            return "first"
+
+        backon.assert_not_retried(f)

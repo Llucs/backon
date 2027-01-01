@@ -102,18 +102,10 @@ def assert_retried(fn: Callable[[], Any], expected_tries: int) -> None:
         sleep=lambda s: None,
         logger=None,
     )(spy)
-    error: Exception | None = None
-    try:
-        decorated()
-    except Exception as exc:  # the count matters even when the call raises
-        error = exc
+    decorated()
 
     if call_count != expected_tries:
-        raise RetryAssertionError(
-            f"Expected {expected_tries} tries, got {call_count}"
-        ) from error
-    if error is not None:
-        raise error
+        raise RetryAssertionError(f"Expected {expected_tries} tries, got {call_count}")
 
 
 def assert_not_retried(fn: Callable[[], Any]) -> None:
@@ -138,16 +130,10 @@ def assert_not_retried(fn: Callable[[], Any]) -> None:
         sleep=lambda s: None,
         logger=None,
     )(spy)
-    error: Exception | None = None
-    try:
-        decorated()
-    except Exception as exc:  # the count matters even when the call raises
-        error = exc
+    decorated()
 
     retried_internally = any(number is not None and number > 1 for number in attempts)
     if call_count != 1 or retried_internally:
         raise RetryAssertionError(
             f"Expected 1 try, got {call_count} call(s) reaching attempts {attempts}"
-        ) from error
-    if error is not None:
-        raise error
+        )

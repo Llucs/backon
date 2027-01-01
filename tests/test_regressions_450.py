@@ -656,3 +656,44 @@ class TestTestingHelpersCoverage:
             return "first"
 
         backon.assert_not_retried(f)
+
+
+class TestTestingHelpersMore:
+    def test_test_config_backoff_multiplier(self):
+        sleeps = []
+
+        @backon.on_exception(
+            backon.expo,
+            ValueError,
+            max_tries=2,
+            base=1.0,
+            jitter=None,
+            sleep=sleeps.append,
+        )
+        def f():
+            raise ValueError("x")
+
+        with backon.test_config(backoff_multiplier=0.0):
+            with pytest.raises(ValueError):
+                f()
+        assert sleeps == []
+
+    def test_enable_retries_when_already_enabled_keeps_it_enabled(self):
+        with backon.enable_retries():
+            calls = []
+
+            @backon.on_exception(backon.constant, ValueError, max_tries=2, sleep=noop)
+            def f():
+                calls.append(1)
+                raise ValueError("x")
+
+            with pytest.raises(ValueError):
+                f()
+            assert len(calls) == 2
+
+    def test_assert_retried_raises_on_a_count_mismatch(self):
+        def f():
+            return "ok"
+
+        with pytest.raises(backon.RetryAssertionError):
+            backon.assert_retried(f, 2)

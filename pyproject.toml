@@ -4,7 +4,7 @@ build-backend = "pdm.backend"
 
 [project]
 name = "backon"
-version = "4.5.1"
+version = "4.5.2"
 description = "Function decoration for backoff and retry"
 readme = "README.md"
 license = "MIT"
@@ -72,10 +72,10 @@ branch = true
 command_line = "-m pytest"
 
 [tool.coverage.report]
-# Measured 92% on Python 3.10 and 91% on 3.12 with the whole package included;
-# the gate sits below the lowest version so the matrix does not fail on
-# cross-version differences. Codecov reports the real number.
-fail_under = 90
+# 99% with every module measured (nothing omitted). The gate sits a little below
+# the measured value so small cross-version differences do not fail the matrix;
+# Codecov reports the real number.
+fail_under = 97
 show_missing = true
 skip_empty = true
 

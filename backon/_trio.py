@@ -222,7 +222,7 @@ def retry_exception(
                         ret = await target(*args, **kwargs)
                 else:
                     ret = await target(*args, **kwargs)
-            except (trio.TooSlowError, AttemptTimeoutError):
+            except (trio.TooSlowError, AttemptTimeoutError) as timeout_exc:
                 max_tries_exceeded = tries == max_tries_value
                 max_time_exceeded = (
                     max_time_value is not None and elapsed >= max_time_value
@@ -237,7 +237,9 @@ def retry_exception(
                 except StopIteration:
                     await _call_handlers(on_giveup, **details)
                     if raise_on_giveup:
-                        raise
+                        # a bare StopIteration inside a coroutine surfaces as
+                        # RuntimeError, so raise the timeout itself
+                        raise timeout_exc from None
                     return None
                 await _call_handlers(on_backoff, **details, wait=seconds)
                 await sleep(seconds)
@@ -248,9 +250,15 @@ def retry_exception(
                     max_time_value is not None and elapsed >= max_time_value
                 )
 
+                if max_tries_exceeded or max_time_exceeded:
+                    await _call_handlers(on_giveup, **details, exception=e)
+                    if raise_on_giveup:
+                        raise
+                    return None
                 if _is_custom_wait(giveup_result):
+                    # a custom wait is a retry signal, but the limits still apply
                     seconds = float(giveup_result)
-                elif giveup_result or max_tries_exceeded or max_time_exceeded:
+                elif giveup_result:
                     await _call_handlers(on_giveup, **details, exception=e)
                     if raise_on_giveup:
                         raise

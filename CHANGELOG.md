@@ -1,3 +1,18 @@
+## 4.5.2 - 2027-01-01
+
+Tests and coverage only; the library behaviour is unchanged.
+
+### Coverage
+
+- The files that used to be excluded from measurement are covered by real tests now: `_hedging.py`, `_testing.py` and `_trio.py` are measured and exercised instead of omitted. Total coverage goes from 92% to 99% (825 tests), and `fail_under` moves to 97 so the level is locked in.
+- `backon/_trio.py` had no test that ran a real trio loop: the trio retry loop is now driven under `trio.run` for predicates, exceptions, giveups, custom waits, `attempt_timeout`, handler wrapping, the disabled path and the "trio is not installed" refusal.
+- The deprecated `backon._sync` / `backon._async` shims and the hedging error paths (all hedges failing, hedge timeout, the `on_hedge` decorator, the `HedgingRetrying` context managers) are covered.
+
+### Fixed
+
+- trio: a custom wait returned by `giveup` ignored `max_tries`/`max_time` and retried forever.
+- trio: when the wait generator was exhausted on the `attempt_timeout` path, re-raising the `StopIteration` inside the coroutine surfaced as `RuntimeError: coroutine raised StopIteration` instead of the timeout error.
+
 ## 4.5.1 - 2027-01-01
 
 Fixes for the remaining open bug reports. Each one has a regression test in

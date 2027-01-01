@@ -1,0 +1,11 @@
+# Codecov reports the real numbers; the gates mirror pyproject's fail_under so a
+# patch cannot drag the project below the floor the CI matrix enforces.
+coverage:
+  status:
+    project:
+      default:
+        target: auto
+        threshold: 1%
+    patch:
+      default:
+        target: 90%
